@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'remote'))
@@ -12,8 +13,10 @@ class NativeAgentSafety(unittest.TestCase):
         obj={'templates':[{'destination-path':'/home/pi/streams-aio/.secrets/comet.env',
                             'template-content':'{{ listSecrets "project" "prod" "/comet" }}',
                             'config':{'execute':{'command':'private-old-hook'}}}]}
-        rows=agent.private_templates(obj,Path('/private'),Path('/home/ubuntu/streams-aio'))
-        self.assertEqual(rows[0]['destination-path'],str(Path('/home/ubuntu/streams-aio/.secrets/comet.env').absolute()))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / 'ubuntu' / 'streams-aio'
+            rows = agent.private_templates(obj, Path(tmp), root)
+            self.assertEqual(rows[0]['destination-path'], str(root / '.secrets/comet.env'))
         self.assertEqual(rows[0]['config'],{'polling-interval':'60s'})
         self.assertNotIn('private-old-hook',json.dumps(rows))
         self.assertIn('execute',obj['templates'][0]['config'])
