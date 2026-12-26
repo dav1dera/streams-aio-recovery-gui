@@ -7,7 +7,7 @@ const marker = before => before + `\n# streams-aio-recovery-route-proof\nlocatio
 const routing = row => ({domain_names: row.domain_names, forward_host: row.forward_host,
   forward_port: Number(row.forward_port), forward_scheme: row.forward_scheme,
   locations: row.locations || [], advanced_config: row.advanced_config || ''});
-async function scenario({action='install',interrupted=false,partial=false,drift=false,
+async function scenario({version='2.16.0',action='install',interrupted=false,partial=false,drift=false,
     wrongRoute=false,wrongWebSocket=false,duplicate=false,disabledComet=false,
     disabledOther=false,httpOther=false,badJournal=false,failReload=false}={}) {
   let output='',exit,rendered=0,reloads=0,patches=0;
@@ -43,7 +43,7 @@ async function scenario({action='install',interrupted=false,partial=false,drift=
       :hosts.find(row=>row.id===this.id)).then(resolve,reject);}
   }
   const mockedFs={existsSync:path=>files.has(path),
-    readFileSync:path=>path==='/app/package.json'?'{"version":"2.16.0"}':files.get(path),
+    readFileSync:path=>path==='/app/package.json'?JSON.stringify({version}):files.get(path),
     lstatSync:()=>({isFile:()=>true,isSymbolicLink:()=>false,nlink:1,uid:0,mode:0o100600}),
     writeFileSync(path,raw,options){assert.equal(options.mode,0o600);assert.equal(options.flag,'wx');assert(!files.has(path));files.set(path,raw);},
     unlinkSync:path=>files.delete(path)};
@@ -85,4 +85,13 @@ for(const options of [{disabledOther:true},{httpOther:true}]) {
 run=await scenario({failReload:true});assert.equal(run.result.status,'FAIL');assert(run.files.has(journal));
 assert.equal(run.hosts[0].advanced_config,marker(run.before[0]));
 run=await scenario({action:'remove'});assert.equal(run.result.status,'PASS');assert.equal(run.rendered,0);
-console.log('NPM_ROUTE_PROBE_SEMANTIC_TESTS PASS (13 scenarios)');
+for (const action of ['install','remove']) {
+  const options={action,interrupted:action==='remove'};
+  run=await scenario({...options,version:process.argv[2] || '2.17.1'});
+  assert.equal(run.result.status,'PASS');assert.equal(run.patches,2);
+  assert.equal(run.files.has(journal),action==='install');
+  run=await scenario({...options,version:'2.17.2'});
+  assert.equal(run.result.status,'FAIL');assert.equal(run.patches,0);
+  assert.equal(run.files.has(journal),options.interrupted);
+}
+console.log('NPM_ROUTE_PROBE_SEMANTIC_TESTS PASS (17 scenarios)');

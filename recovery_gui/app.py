@@ -40,6 +40,7 @@ ERRORS = {
     'LOCAL_ENDPOINTS_RELOCATION_REFUSED': 'L’adattamento degli indirizzi locali richiede una verifica della configurazione o della topologia del backup. I valori estranei vengono conservati.',
     'LOCAL_ENDPOINTS_SOURCE_DRIFT': 'Una configurazione locale è cambiata dopo l’adattamento degli IP. Il recupero conserva il file e si ferma prima di sovrascriverlo.',
     'TLS_NPM_DNS01_ISSUANCE_FAILED': 'NPM non è riuscito a ottenere il certificato con la verifica DNS Cloudflare. Il problema precede l’avvio dei pannelli.',
+    'TLS_NPM_VERSION_UNSUPPORTED': 'La versione di Nginx Proxy Manager del backup richiede una GUI compatibile. Controlla la verifica di recupero su GitHub e aggiorna la GUI prima di riprendere. Conserva il backup e i certificati.',
     'TLS_NPM_CERTIFICATE_FAILED': 'Il certificato NPM o la sua chiave privata non hanno superato il controllo.',
     'TLS_NPM_ACCESS_LISTS_REBUILD_FAILED': 'NPM non ha completato la rigenerazione delle liste di accesso.',
     'TLS_NPM_NGINX_GENERATE_FAILED': 'NPM non ha completato la generazione delle configurazioni proxy.',

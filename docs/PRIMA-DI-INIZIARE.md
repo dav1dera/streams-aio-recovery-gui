@@ -1,11 +1,11 @@
-# Prima di iniziare — Streams AIO Recovery 0.5.0-dev.8
+# Prima di iniziare — Streams AIO Recovery 0.5.0-dev.13
 
-Questa è un'**anteprima**, con interfaccia scura e scheda **Aggiungi servizio**. La versione stabile resta **0.4.19**. Scegli il percorso adatto prima di usare le VM.
+Questa è un'**anteprima**, con interfaccia scura e scheda **Aggiungi servizio**. Per i backup con nove allegati usa questa anteprima. Le versioni 0.4.19 e dev.8 non accettano il formato attuale. Scegli il percorso adatto prima di usare le VM.
 
-- [Release 0.5.0-dev.8 e download](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.8)
-- [Guida illustrata completa](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.8/README.md)
-- [Guida Aggiungi servizio](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.8/docs/AGGIUNGI-SERVIZIO.md)
-- [Note e verifiche dell'anteprima](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.8/docs/RELEASE-NOTES-v0.5.0-dev.8.md)
+- [Release 0.5.0-dev.13 e download](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13)
+- [Guida illustrata completa](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/README.md)
+- [Guida Aggiungi servizio](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/docs/AGGIUNGI-SERVIZIO.md)
+- [Note e verifiche dell'anteprima](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/docs/RELEASE-NOTES-v0.5.0-dev.13.md)
 
 ## 1. Scarica e apri il programma
 
@@ -22,7 +22,7 @@ Get-Content .\SHA256SUMS
 
 Confronta l'hash con la riga di **StreamsAIO-Recovery.exe** nello stesso file **SHA256SUMS** della release. L'eseguibile non è firmato con Authenticode. Chiudi la GUI precedente e apri questa versione manualmente.
 
-**Password, token e chiavi si inseriscono soltanto nei campi della GUI.** Restano nella memoria della sessione; dopo averla chiusa vanno reinseriti. Non scriverli in questo documento, nei piani esportati, negli env pubblici o nei messaggi GitHub.
+**Password, token e chiavi si inseriscono soltanto nei campi della GUI.** Le credenziali vanno reinserite alla riapertura. La procedura conserva sulle VM copie private della chiave age e dei dati di lavoro per la ripresa. Proteggi anche gli snapshot delle VM. Non scriverli in questo documento, nei piani esportati, negli env pubblici o nei messaggi GitHub.
 
 ## 2. Scegli il percorso
 
@@ -86,7 +86,7 @@ Per il servizio di prova su loopback non serve cambiare AdGuard o router.
 
 ## 7. Cosa è già provato e cosa resta da provare
 
-**Prova reale completata:** preparazione del laboratorio sulle VM `.30` e `.33`, poi aggiunta di `prova-agent` con segreto Infisical, file generato dall'Agent e risposta HTTP verificati.
+**Prova reale completata con dev.8** — preparazione del laboratorio sulle VM `.30` e `.33`, poi aggiunta di `prova-agent` con segreto Infisical, file generato dall'Agent e risposta HTTP verificati.
 
 **Ancora da collaudare con questa anteprima:** un nuovo recupero dell'intero stack da VM pulite, pubblicazione GitHub e nuovo backup del percorso Aggiungi servizio, e funzionamento dopo riavvio delle due VM. I test automatici non sostituiscono queste prove.
 

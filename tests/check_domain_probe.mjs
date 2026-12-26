@@ -4,7 +4,7 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../remote/npm-domain-probe.mjs', import.meta.url), 'utf8');
 const nonce = 'a'.repeat(48), journal = '/data/.streams-aio-domain-probe.json';
 const marker = before => before + `\n# streams-aio-recovery-proof\nlocation = /.well-known/streams-aio-recovery/${nonce} {\n  default_type text/plain;\n  return 200 '${nonce}';\n}\n`;
-async function scenario({action='install', interrupted=false, drift=false, wrongUpstream=false, wrongWebSocket=false, brokenJournal=false, failReload=false, kind, port}={}) {
+async function scenario({version='2.16.0', action='install', interrupted=false, drift=false, wrongUpstream=false, wrongWebSocket=false, brokenJournal=false, failReload=false, kind, port}={}) {
   let output='', exit, rendered=0, reloads=0;
   const host={id:7,is_deleted:0,enabled:1,certificate_id:1,domain_names:['cometnet.example.invalid'],
     forward_host:wrongUpstream?'original.example.invalid':'172.19.0.2',forward_port:port ?? (kind==='headscale'?8080:8765),forward_scheme:'http',
@@ -25,7 +25,7 @@ async function scenario({action='install', interrupted=false, drift=false, wrong
   }
   const mockedFs={
     existsSync:path=>files.has(path),
-    readFileSync:path=>path==='/app/package.json'?'{"version":"2.16.0"}':files.get(path),
+    readFileSync:path=>path==='/app/package.json'?JSON.stringify({version}):files.get(path),
     lstatSync:()=>({isFile:()=>true,isSymbolicLink:()=>false,nlink:1,mode:0o100600}),
     writeFileSync(path,raw,options){assert.equal(options.mode,0o600);assert.equal(options.flag,'wx');assert(!files.has(path));files.set(path,raw);},
     unlinkSync:path=>files.delete(path)
@@ -61,4 +61,15 @@ run=await scenario({kind:'headscale',action:'remove',interrupted:true});assert.e
 for(const settings of [{kind:'headscale',port:8765},{kind:'other'},{port:8080}]) {
   run=await scenario(settings);assert.equal(run.result.status,'FAIL');assert.equal(run.rendered,0);
 }
-console.log('NPM_DOMAIN_PROBE_SEMANTIC_TESTS PASS (14 scenarios)');
+for (const kind of [undefined, 'headscale']) {
+  for (const action of ['install','remove']) {
+    const options={kind,action,interrupted:action==='remove'};
+    run=await scenario({...options,version:process.argv[2] || '2.17.1'});
+    assert.equal(run.result.status,'PASS');assert.equal(run.reloads,1);
+    assert.equal(run.files.has(journal),action==='install');
+    run=await scenario({...options,version:'2.17.2'});
+    assert.equal(run.result.status,'FAIL');assert.equal(run.reloads,0);
+    assert.equal(run.files.has(journal),options.interrupted);
+  }
+}
+console.log('NPM_DOMAIN_PROBE_SEMANTIC_TESTS PASS (22 scenarios)');

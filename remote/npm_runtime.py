@@ -1,7 +1,7 @@
 """Run the pinned native NPM recovery with NPM's backend environment.
 
 Docker exec does not inherit CERTBOT_VERSION exported by the backend shell.
-The known NPM 2.16.0 helper must source common.sh before invoking Certbot's
+The reviewed NPM helpers must source common.sh before invoking Certbot's
 Cloudflare plugin. Keep the backup's tracked scripts, native lock, validation,
 journal and issuance policy intact; adapt only that exact child invocation.
 """
@@ -24,10 +24,16 @@ SOURCE_HASHES = {
     'scripts/npm-dr.py': 'de7e8c4d14f88792f8cb32b211724d3e8306386ce358a4e8ef243e1d3211d7f5',
     'scripts/npm-dr-helper.mjs': 'ec87d93bfa7c2c719047a8a728de5bb7a30022fecbd904d02437d97a9023b8bf',
 }
+# The newer public helper changes only the package version guard. Older
+# releases must retain their exact checkout, including the original helper.
+NPM_HELPER = 'scripts/npm-dr-helper.mjs'
+UPDATED_HELPER_HASH = '120406cae3c36d02bffc2ff47753c3ab82746732c123b5d46ae92ff41703ccb4'
+LEGACY_GUARD = "JSON.parse(fs.readFileSync('/app/package.json')).version==='2.16.0'"
+SUPPORTED_GUARD = "['2.16.0','2.17.1'].includes(JSON.parse(fs.readFileSync('/app/package.json')).version)"
 NPM_RUNTIME = '. /usr/bin/common.sh; export HOME="$NPMHOME"; exec node --input-type=module -e "$1"'
 TLS_PHASES = ('DNS01_ISSUANCE', 'CERTIFICATE', 'ACCESS_LISTS_REBUILD',
               'NGINX_GENERATE', 'NGINX_TEST', 'NGINX_RELOAD', 'TLS_LOOPBACK', 'HTTPS_UPSTREAM')
-TLS_CODES = frozenset('TLS_NPM_' + phase + '_FAILED' for phase in TLS_PHASES)
+TLS_CODES = frozenset('TLS_NPM_' + phase + '_FAILED' for phase in TLS_PHASES) | {'TLS_NPM_VERSION_UNSUPPORTED'}
 MAX_HELPER_STDOUT = 64 * 1024
 
 
@@ -44,7 +50,8 @@ def checked_sources(root):
         path = root/relative
         require(not any(p.is_symlink() for p in (path, *path.parents)) and path.is_file())
         raw = path.read_bytes()
-        require(hashlib.sha256(raw).hexdigest() == expected)
+        digest = hashlib.sha256(raw).hexdigest()
+        require(digest == expected or (relative == NPM_HELPER and digest == UPDATED_HELPER_HASH))
         output[relative] = raw.decode('utf-8')
     return root, output
 
@@ -66,10 +73,14 @@ def diagnostic_helper(helper):
     final catch emits only a closed code, never a library message or argument.
     Every replacement must match the reviewed source exactly once.
     """
+    # The backend command must still match the original checkout byte for
+    # byte. Adapt only its in-memory, content-verified child after scoping.
+    require(helper.count(LEGACY_GUARD) + helper.count(SUPPORTED_GUARD) == 1)
+    helper = helper.replace(LEGACY_GUARD, SUPPORTED_GUARD)
+    version_check = "requireCondition(" + SUPPORTED_GUARD + ",'NPM_VERSION_MISMATCH');"
     changes = (
         ('let recoveryHosts=[];', 'let recoveryHosts=[];let recoveryPhase=null;'),
-        ('  const input=JSON.parse(raw);const plan=input.plan;const oldId=plan.certificate.id;',
-         "  const input=JSON.parse(raw);const plan=input.plan;const oldId=plan.certificate.id;recoveryPhase='CERTIFICATE';"),
+        (version_check, "recoveryPhase='VERSION';" + version_check + "recoveryPhase='CERTIFICATE';"),
         ('async function checkTls(name) {', "async function checkTls(name) {\n  recoveryPhase='TLS_LOOPBACK';"),
         ('async function checkHttps(name) {', "async function checkHttps(name) {\n  recoveryPhase='HTTPS_UPSTREAM';"),
         ('    if(!validPair(certificate.id,domains))await internalCertificate.requestLetsEncryptSslWithDnsChallenge(certificate,owner.email);',
@@ -85,7 +96,9 @@ def diagnostic_helper(helper):
         ('  await internalNginx.test();', "  recoveryPhase='NGINX_TEST';await internalNginx.test();"),
         ('  let checked=0;', "  recoveryPhase='TLS_LOOPBACK';let checked=0;"),
         ("  output(JSON.stringify({status:'FAIL',code:'RECOVERY_CHECK_FAILED'})+'\\n');process.exit(1);",
-         "  const phases=" + json.dumps(TLS_PHASES) + ";const code=phases.includes(recoveryPhase)?'TLS_NPM_'+recoveryPhase+'_FAILED':'TLS_VERIFICATION_FAILED';output(JSON.stringify({status:'FAIL',code})+'\\n');process.exit(1);"),
+         "  const phases=" + json.dumps(TLS_PHASES) + ";const code=recoveryPhase==='VERSION'?'TLS_NPM_VERSION_UNSUPPORTED':"
+         "phases.includes(recoveryPhase)?'TLS_NPM_'+recoveryPhase+'_FAILED':'TLS_VERIFICATION_FAILED';"
+         "output(JSON.stringify({status:'FAIL',code})+'\\n');process.exit(1);"),
     )
     for needle, replacement in changes:
         require(helper.count(needle) == 1)

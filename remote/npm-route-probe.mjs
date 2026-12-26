@@ -20,7 +20,7 @@ try {
   let raw = ''; for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw);
   requireCondition(['install', 'remove'].includes(input.action));
-  requireCondition(JSON.parse(fs.readFileSync('/app/package.json')).version === '2.16.0');
+  requireCondition(['2.16.0', '2.17.1'].includes(JSON.parse(fs.readFileSync('/app/package.json')).version));
   const {default: hosts} = await import('/app/models/proxy_host.js');
   const {default: nginx} = await import('/app/internal/nginx.js');
   const readHost = id => hosts.query().findById(id).allowGraph(hosts.defaultAllowGraph)

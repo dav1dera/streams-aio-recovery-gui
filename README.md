@@ -4,7 +4,8 @@
 
 | Versione | Stato e uso |
 | --- | --- |
-| **0.4.19 stabile** | [Programma e checksum della release](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.4.19). |
+| **[0.5.0-dev.13 per i backup attuali](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13)** | Supporta i backup con nove allegati e Nginx Proxy Manager 2.16.0 e 2.17.1. [Novità e limiti](docs/RELEASE-NOTES-v0.5.0-dev.13.md). |
+| **0.4.19 stabile per backup precedenti** | [Programma e checksum della release](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.4.19). |
 | **0.5.0-dev.12 in anteprima** | Aggiornamento dei file pubblici dalla GUI, inventario coerente, verifica GitHub e backup. Tema Homepage verificato con l’immagine reale e Chromium. [Dettagli](docs/RELEASE-NOTES-v0.5.0-dev.12.md). |
 | **0.5.0-dev.11 in anteprima** | Verifiche preventive, preparazione strumenti dalla GUI, ripresa delle aggiunte dopo chiusura e verifica dei segreti Agent prima dell’avvio. [Dettagli](docs/RELEASE-NOTES-v0.5.0-dev.11.md). |
 | **0.5.0-dev.10 in anteprima** | Corregge `SERVICE_RESPONSE_INVALID` durante la verifica di gruppi di servizi, conservando il formato delle risposte atteso dalla GUI. |
@@ -68,7 +69,7 @@ flowchart LR
 
 Dimensiona le risorse per il tuo carico. La GUI installa Docker se manca; **non crea le VM e non installa Ubuntu**. [Preparare le VM in Proxmox](docs/PROXMOX.md).
 
-Per l'anteprima scarica dalla [release 0.5.0-dev.8](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.8) **StreamsAIO-Recovery.exe**, **SHA256SUMS** e **PRIMA-DI-INIZIARE.md**. Lo ZIP **streams-aio-recovery-gui-source.zip** serve a chi vuole i sorgenti: non occorre per avviare il programma. Leggi le [istruzioni iniziali](docs/PRIMA-DI-INIZIARE.md) e le [note dell'anteprima](docs/RELEASE-NOTES-v0.5.0-dev.8.md). Il collegamento GitHub «Latest» può continuare a indicare la stabile 0.4.19: scegli il tag dell'anteprima per ottenere l'interfaccia illustrata qui.
+Per i backup attuali scarica dalla [release 0.5.0-dev.13](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13) **StreamsAIO-Recovery.exe**, **SHA256SUMS** e **PRIMA-DI-INIZIARE.md**. Lo ZIP contiene i sorgenti. La 0.4.19 e la dev.8 rifiutano i backup che includono anche `services-state.tar.gz.age`. Nelle [note della versione](docs/RELEASE-NOTES-v0.5.0-dev.13.md) trovi i controlli previsti e i limiti della prova.
 
 Verifica il checksum della stessa release prima di eseguire il programma:
 
@@ -77,7 +78,7 @@ Get-FileHash .\StreamsAIO-Recovery.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS
 ```
 
-L'eseguibile non è firmato con Authenticode. Password, token e chiave age incollata restano nella memoria della sessione: chiudendo la GUI vanno reinseriti. Confronta l'impronta SSH con la console della VM quando richiesto; una VM ricreata può avere una nuova chiave anche sullo stesso IP.
+L'eseguibile non è firmato con Authenticode. Chiudendo la GUI devi reinserire le credenziali. Il recupero conserva sulle VM copie private della chiave age e dei dati di lavoro per la ripresa. Proteggi anche gli snapshot delle VM. Confronta l'impronta SSH con la console della VM quando richiesto; una VM ricreata può avere una nuova chiave anche sullo stesso IP.
 
 ## 3. Accessi e backup
 

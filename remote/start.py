@@ -13,7 +13,7 @@ import time
 DEFERRED = {'watchtower', 'wud', 'cloudflare-ddns', 'deunhealth'}
 TLS_CODES = frozenset('TLS_NPM_' + phase + '_FAILED' for phase in (
     'DNS01_ISSUANCE', 'CERTIFICATE', 'ACCESS_LISTS_REBUILD', 'NGINX_GENERATE',
-    'NGINX_TEST', 'NGINX_RELOAD', 'TLS_LOOPBACK', 'HTTPS_UPSTREAM'))
+    'NGINX_TEST', 'NGINX_RELOAD', 'TLS_LOOPBACK', 'HTTPS_UPSTREAM')) | frozenset({'TLS_NPM_VERSION_UNSUPPORTED'})
 PINNED_IMAGE = re.compile(r'[^@\s]+@sha256:[0-9a-f]{64}\Z')
 STARTUP_CODES = {
     'LAB_APPLICATION_START_REFUSED', 'LAB_RUNTIME_SCOPE_REFUSED',

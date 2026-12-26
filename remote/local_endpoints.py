@@ -1,6 +1,6 @@
 """Relocate exact local application endpoints using verified backup topology.
 
-Only Headscale extra A/AAAA values and Honey service href hosts are edited.
+Headscale and Honey are edited in place. Homepage uses a runtime copy only.
 The private journal stores hashes and metadata, never configuration contents.
 The startup caller holds recovery.lock and has validated replacement ownership.
 No resolver, network, Docker or public DNS operation is performed here.
@@ -108,6 +108,84 @@ def href(value, mapping):
     replacement = '[' + target + ']' if ipaddress.ip_address(target).version == 6 else target
     return (value[:authority_start] + authority[:host_start] + replacement + authority[host_end:]
             + value[authority_start + len(authority):])
+
+
+def homepage_links(raw, mapping):
+    """Replace only literal href scalars. Keep comments, quoting and widget URLs."""
+    import yaml
+    require(len(raw) <= 8 * 1024 * 1024)
+    text = raw.decode('utf-8')
+    edits = []
+    seen = set()
+    def visit(node):
+        if id(node) in seen:
+            return
+        seen.add(id(node))
+        if isinstance(node, yaml.SequenceNode):
+            for child in node.value:
+                visit(child)
+        elif isinstance(node, yaml.MappingNode):
+            for key, child in node.value:
+                if key.value == 'href' and isinstance(child, yaml.ScalarNode):
+                    replacement = href(child.value, mapping)
+                    if replacement == child.value:
+                        continue
+                    start, end = child.start_mark.index, child.end_mark.index
+                    quote = child.style or ''
+                    # Do not edit anchors, escaped/block scalars or shared aliases.
+                    if quote in ('', "'", '"') and text[start:end] == quote + child.value + quote:
+                        edits.append((start, end, quote + replacement + quote))
+                else:
+                    visit(child)
+    visit(yaml.compose(text, Loader=yaml.SafeLoader))
+    for start, end, replacement in sorted(edits, reverse=True):
+        text = text[:start] + replacement + text[end:]
+    return text.encode('utf-8')
+
+
+def homepage_plan(root, state, model):
+    """Plan a read-only overlay for the stack's standard Homepage deployment."""
+    service = model.get('services', {}).get('homepage')
+    if not service:
+        return None, None
+    config = root/'data/homepage/public'
+    mounts = service.get('volumes', [])
+    if not any(row.get('type') == 'bind' and row.get('source') == str(config)
+               and row.get('target') == '/app/config' and row.get('read_only')
+               for row in mounts) or any(row.get('target') == '/app/config/services.yaml'
+                                         for row in mounts):
+        return None, None
+    target = state['npm_upstream_targets']['stack']
+    mapping = {old: new for old, new in topology(root, state)['mapping'].items()
+               if old != new and new == target}
+    if not mapping:
+        return None, None
+    plan = {}
+    hosts = service.get('environment', {}).get('HOMEPAGE_ALLOWED_HOSTS')
+    if isinstance(hosts, str) and re.fullmatch(r'[A-Za-z0-9._, :\[\]-]+', hosts):
+        def move(item):
+            return item.replace(item.strip(), href('http://' + item.strip(), mapping)[7:])
+        updated = ','.join(move(item) for item in hosts.split(','))
+        if updated != hosts:
+            plan['allowed_hosts'] = updated
+    source = checked(config/'services.yaml', exists=False)
+    inventory = checked(root/'config/service-resources.json', exists=False)
+    if source.is_file() and inventory.is_file():
+        # stack_preflight already validates the portable mode and inherited ACL.
+        # Restrict the generated bind to its hash-approved public config file.
+        relative = source.relative_to(root).as_posix()
+        authorized = [row['sha256'] for row in decode(inventory.read_bytes()).get('configuration_files', [])
+                      if row['path'] == relative]
+        if not authorized:
+            return plan or None, None
+        require(source.stat().st_nlink == 1)
+        raw = source.read_bytes()
+        require(authorized == [digest(raw)], DRIFT)
+        replacement = homepage_links(raw, mapping)
+        if replacement != raw:
+            plan.update(source_sha256=digest(raw), services_sha256=digest(replacement))
+            return plan, replacement
+    return plan or None, None
 
 
 def transform(service, raw, mapping):

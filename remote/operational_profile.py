@@ -25,7 +25,7 @@ ERROR_CODES = frozenset({
 CONTROLLERS = frozenset({'cloudflare-ddns', 'watchtower', 'wud', 'deunhealth'})
 TLS_CODES = frozenset('TLS_NPM_' + phase + '_FAILED' for phase in (
     'DNS01_ISSUANCE', 'CERTIFICATE', 'ACCESS_LISTS_REBUILD', 'NGINX_GENERATE',
-    'NGINX_TEST', 'NGINX_RELOAD', 'TLS_LOOPBACK', 'HTTPS_UPSTREAM'))
+    'NGINX_TEST', 'NGINX_RELOAD', 'TLS_LOOPBACK', 'HTTPS_UPSTREAM')) | frozenset({'TLS_NPM_VERSION_UNSUPPORTED'})
 
 
 def nonce_probe_code(multiple=False):

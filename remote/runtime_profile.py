@@ -8,6 +8,7 @@ selected public checkout, generated SQL and application configuration remain.
 import copy
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -55,6 +56,7 @@ TAG = 'dr-20261006T210601Z'
 COMMIT = '28f6ca7cc6f5fd10418fc0af2926815927ef98c8'
 TARGET = Path('/home/test/streams-aio')
 ARTIFACT = '.generated/recovery-runtime.compose.yaml'
+HOMEPAGE_SERVICES = '.generated/homepage-services.yaml'
 BACKUP = 'runtime-profile/base.env'
 BASE_COMPOSE = 'docker-compose.yml:config/compose.dr.yaml'
 EFFECTIVE_COMPOSE = BASE_COMPOSE + ':' + ARTIFACT
@@ -550,7 +552,27 @@ def compose_line(raw, expected, replacement=None):
     return raw[:row.start()] + b"COMPOSE_FILE='" + replacement.encode() + b"'" + raw[row.end():]
 
 
-def overlay(root, first_boot=False, cometnet_trial=False, password=None, tailscale=False):
+def homepage_plan(root, state, model):
+    if 'homepage' not in model.get('services', {}):
+        return None, None
+    spec = importlib.util.spec_from_file_location('runtime_endpoints', Path(__file__).with_name('local_endpoints.py'))
+    endpoints = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(endpoints)
+    try:
+        return endpoints.homepage_plan(root, state, model)
+    except Exception:
+        raise Refused('RUNTIME_PROFILE_SOURCE_CHANGED') from None
+
+
+def verify_homepage(root, plan):
+    if plan and 'services_sha256' in plan:
+        path = safe(root/HOMEPAGE_SERVICES)
+        require(path.is_file() and digest(path) == plan['services_sha256']
+                and digest(root/'data/homepage/public/services.yaml') == plan['source_sha256'],
+                'RUNTIME_PROFILE_SOURCE_CHANGED')
+
+
+def overlay(root, first_boot=False, cometnet_trial=False, password=None, tailscale=False, homepage=None):
     """A reviewed local overlay; V2 includes only its generated trial password.
 
     Agent-managed env_file contents are never copied. The local overlay and
@@ -614,6 +636,18 @@ def overlay(root, first_boot=False, cometnet_trial=False, password=None, tailsca
                 '        condition: service_healthy\n'
                 '      npm:\n'
                 '        condition: service_healthy\n')
+    if homepage:
+        raw += '  homepage:\n'
+        if 'allowed_hosts' in homepage:
+            raw += '    environment:\n      HOMEPAGE_ALLOWED_HOSTS: ' + json.dumps(homepage['allowed_hosts']) + '\n'
+        if 'services_sha256' in homepage:
+            raw += ('    volumes:\n'
+                    '      - type: bind\n'
+                    '        source: ' + json.dumps(str(root/HOMEPAGE_SERVICES)) + '\n'
+                    '        target: /app/config/services.yaml\n'
+                    '        read_only: true\n'
+                    '        bind:\n'
+                    '          create_host_path: false\n')
     return raw.encode()
 
 
@@ -659,6 +693,10 @@ def validate(root, home, state):
     tailscale = bool(tailscale_fields & set(record))
     if record.get('id') == OPERATIONAL_PROFILE:
         deployment_scope(root, home, state)
+    homepage = state.get('homepage_relocation')
+    if homepage:
+        require(record.get('id') == OPERATIONAL_PROFILE, 'RUNTIME_PROFILE_CHANGED')
+        verify_homepage(root, homepage)
     require(record['schema'] == 1 and record['id'] in expected_profiles
             and record['artifact'] == ARTIFACT and record['env_backup'] == BACKUP,
             'RUNTIME_PROFILE_CHANGED')
@@ -692,7 +730,7 @@ def validate(root, home, state):
     require(stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == 1000 and info.st_gid == 1000
             and stat.S_IMODE(before_info.st_mode) == 0o600 and before_info.st_uid == 0
             and digest(artifact) == record['artifact_sha256']
-            == sha(overlay(root, first_boot, cometnet_trial, password, tailscale=tailscale))
+            == sha(overlay(root, first_boot, cometnet_trial, password, tailscale=tailscale, homepage=homepage))
             and digest(backup) == record['base_env_sha256'], 'RUNTIME_PROFILE_CHANGED')
     require(source_hashes(root, first_boot) == record['source_hashes'], 'RUNTIME_PROFILE_SOURCE_CHANGED')
     env_metadata(root/'.env')
@@ -760,7 +798,7 @@ def base_model(root, model):
 
 
 def candidate_model(root, base, effective, first_boot=False, cometnet_trial=False, password=None,
-                    tailscale_key=None):
+                    tailscale_key=None, homepage=None):
     """Only reviewed runtime, trial and optional Tailscale fields may change."""
     desired = copy.deepcopy(base)
     pg = desired['services']['postgres']
@@ -803,6 +841,13 @@ def candidate_model(root, base, effective, first_boot=False, cometnet_trial=Fals
         require(isinstance(dependencies, dict), 'RUNTIME_PROFILE_DEPENDENCY_REFUSED')
         dependencies.update({name: dict(condition='service_healthy', required=True)
                              for name in ('headscale', 'npm')})
+    if homepage:
+        dashboard = desired['services']['homepage']
+        if 'allowed_hosts' in homepage:
+            dashboard['environment']['HOMEPAGE_ALLOWED_HOSTS'] = homepage['allowed_hosts']
+        if 'services_sha256' in homepage:
+            dashboard['volumes'].append(dict(type='bind', source=str(root/HOMEPAGE_SERVICES),
+                target='/app/config/services.yaml', read_only=True, bind={'create_host_path': False}))
     # Compose may serialize an absent empty volume/bind/options object differently.
     def normalized(obj):
         obj = copy.deepcopy(obj)
@@ -1769,14 +1814,15 @@ def migrate_tailscale(root, home, state, model, run, key_raw):
     base = json_run(run, args)
     base_model(root, base)
     first_boot_model(root, base)
-    candidate_model(root, base, model, first_boot=True,
+    homepage = state.get('homepage_relocation')
+    candidate_model(root, base, model, first_boot=True, homepage=homepage,
                     tailscale_key=parse_tailscale_env(old_key) if old_key else None)
     require(json_run(run, ['docker', 'compose', '--profile', 'all', 'config', '--format', 'json']) == model,
             'RUNTIME_PROFILE_CANDIDATE_REFUSED')
     preserved = tailscale_runtime_snapshot(root, model, run)
     old_state, old_artifact, old_env = checkpoint.read_bytes(), artifact.read_bytes(), env_path.read_bytes()
     old_sources = source_hashes(root, first_boot=True)
-    candidate = overlay(root, first_boot=True, tailscale=True)
+    candidate = overlay(root, first_boot=True, tailscale=True, homepage=homepage)
     updated = copy.deepcopy(state)
     updated['runtime_profile'].update(artifact_sha256=sha(candidate), tailscale_artifact=TAILSCALE_ENV,
                                       tailscale_sha256=sha(key_raw))
@@ -1818,7 +1864,7 @@ def migrate_tailscale(root, home, state, model, run, key_raw):
         atomic(staged_overlay, staging_raw, 0o600, 1000, 1000)
         effective = json_run(run, args[:args.index('--profile')] + ['-f', str(staged_overlay)]
                              + args[args.index('--profile'):])
-        candidate_model(root, base, effective, first_boot=True, tailscale_key=key)
+        candidate_model(root, base, effective, first_boot=True, tailscale_key=key, homepage=homepage)
         require(json_run(run, args) == base
                 and json_run(run, ['docker', 'compose', '--profile', 'all', 'config', '--format', 'json']) == model
                 and tailscale_runtime_snapshot(root, model, run) == preserved,
@@ -1997,7 +2043,8 @@ def promote_operational(root, home, state, model, run, routing_mode, domain_targ
                     cometnet_trial=state['runtime_profile']['id'] == COMETNET_TRIAL_PROFILE,
                     password=old_password[:-1].decode('ascii') if old_password else None,
                     tailscale_key=tailscale_key)
-    candidate = overlay(root, first_boot=True, tailscale=tailscale_raw is not None)
+    homepage, links = homepage_plan(root, state, base)
+    candidate = overlay(root, first_boot=True, tailscale=tailscale_raw is not None, homepage=homepage)
     parent = safe(home/'runtime-profile/operational-v3')
     parent.mkdir(mode=0o700, exist_ok=True); private_directory(parent)
     archive = safe(parent/(sha(old_state)[:16] + '-' + sha(old_artifact)[:16]))
@@ -2015,6 +2062,8 @@ def promote_operational(root, home, state, model, run, routing_mode, domain_targ
             atomic(path, raw, 0o600, 0, 0)
     updated = copy.deepcopy(state)
     updated['operational_deployment'] = record
+    if homepage:
+        updated['homepage_relocation'] = homepage
     updated['public_domain_recovery'] = 'PENDING'
     updated['runtime_profile'].update(id=OPERATIONAL_PROFILE, artifact_sha256=sha(candidate))
     updated['runtime_profile'].pop('password_artifact', None)
@@ -2027,13 +2076,20 @@ def promote_operational(root, home, state, model, run, routing_mode, domain_targ
         atomic(staging, candidate, 0o600, 1000, 1000)
         effective = json_run(run, args[:args.index('--profile')] + ['-f', str(staging)]
                              + args[args.index('--profile'):])
-        candidate_model(root, base, effective, first_boot=True, tailscale_key=tailscale_key)
+        candidate_model(root, base, effective, first_boot=True, tailscale_key=tailscale_key, homepage=homepage)
         require(validate(root, home, state) is True and checkpoint.read_bytes() == old_state
                 and artifact.read_bytes() == old_artifact and (root/'.env').read_bytes() == old_env
                 and source_hashes(root, first_boot=True) == old_sources
                 and json_run(run, args) == base
                 and cometnet_runtime_snapshot(root, model, run) == preserved,
                 'RUNTIME_PROFILE_CHANGED')
+        # A failed checkpoint may safely reuse an identical, unreferenced copy.
+        # Never overwrite an unknown file or modify the hash-bound public source.
+        if links is not None:
+            destination = safe(root/HOMEPAGE_SERVICES)
+            if not destination.exists():
+                atomic(destination, links, 0o644, 1000, 1000)
+            verify_homepage(root, homepage)
         changed = True
         atomic(artifact, candidate, 0o600, 1000, 1000)
         if old_password is not None:

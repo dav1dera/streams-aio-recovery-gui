@@ -87,6 +87,61 @@ class NativeNPMEnvironment(unittest.TestCase):
             self.assertEqual(Path(commands[0][2]).name,'npm_runtime.py')
             self.assertEqual(commands[0][3:],[action,'--target',root])
 
+    def test_only_two_reviewed_helpers_and_both_preserve_source(self):
+        legacy = (ROOT / 'tests/fixtures/npm-dr-helper-pinned.mjs').read_bytes()
+        updated = legacy.replace(runtime.LEGACY_GUARD.encode(), runtime.SUPPORTED_GUARD.encode())
+        self.assertEqual(hashlib.sha256(updated).hexdigest(), runtime.UPDATED_HELPER_HASH)
+        pins = {runtime.NPM_HELPER: runtime.SOURCE_HASHES[runtime.NPM_HELPER]}
+        with tempfile.TemporaryDirectory() as directory, patch.object(runtime, 'SOURCE_HASHES', pins):
+            root = Path(directory)
+            path = root / runtime.NPM_HELPER
+            path.parent.mkdir()
+            for raw in (legacy, updated):
+                path.write_bytes(raw)
+                helper = runtime.checked_sources(root)[1][runtime.NPM_HELPER]
+                self.assertEqual(helper.encode(), raw)
+                for source in (helper, runtime.scoped_helper(helper)):
+                    adapted = runtime.diagnostic_helper(source)
+                    self.assertIn(runtime.SUPPORTED_GUARD, adapted)
+                    self.assertNotIn(runtime.LEGACY_GUARD, adapted)
+                self.assertEqual(path.read_bytes(), raw)
+                path.write_bytes(raw + b'\n')
+                with self.assertRaisesRegex(ValueError, '^TLS_VERIFICATION_FAILED$'):
+                    runtime.checked_sources(root)
+            path.write_bytes(updated)
+            with patch.object(runtime, 'SOURCE_HASHES', {'scripts/native.py': '0' * 64}):
+                path.rename(root / 'scripts/native.py')
+                with self.assertRaisesRegex(ValueError, '^TLS_VERIFICATION_FAILED$'):
+                    runtime.checked_sources(root)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is required for NPM compatibility scenarios')
+    def test_legacy_and_current_backup_support_identical_runtime_matrix(self):
+        legacy = (ROOT / 'tests/fixtures/npm-dr-helper-pinned.mjs').read_text()
+        updated = legacy.replace(runtime.LEGACY_GUARD, runtime.SUPPORTED_GUARD)
+        for source in (legacy, updated):
+            for scope in (False, True):
+                helper = runtime.diagnostic_helper(runtime.scoped_helper(source) if scope else source)
+                result = subprocess.run([shutil.which('node'), '--experimental-vm-modules',
+                                         str(ROOT / 'tests/check_npm_versions.mjs')],
+                                        input=json.dumps(dict(helper=helper, scope=scope)).encode(),
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+                self.assertEqual(result.stdout.strip(), b'NPM_RUNTIME_MATRIX PASS')
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is required for NPM compatibility scenarios')
+    def test_locked_image_version_must_be_a_positive_case_in_ci(self):
+        helper = runtime.diagnostic_helper((ROOT / 'tests/fixtures/npm-dr-helper-pinned.mjs').read_text())
+        for version in ('2.17.1', '3.0.0'):
+            result = subprocess.run([shutil.which('node'), '--experimental-vm-modules',
+                                     str(ROOT / 'tests/check_npm_versions.mjs')],
+                                    input=json.dumps(dict(helper=helper, version=version)).encode(),
+                                    capture_output=True, timeout=15)
+            if version == '2.17.1':
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'TLS_NPM_VERSION_UNSUPPORTED', result.stderr)
+
 
 class SafeTLSPhaseDiagnostics(unittest.TestCase):
     CANARY = 'SecretCanaryCloudflareToken-PrivateExample.invalid'
