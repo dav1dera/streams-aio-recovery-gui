@@ -26,7 +26,7 @@ I collegamenti sono fissati a quel commit per rendere verificabile il riferiment
 
 Questa implementazione è originale: non incorpora componenti React, fogli di stile,
 icone, loghi o altri asset copiati da AIOStreams. Riprende la direzione visiva scura,
-l'accento viola e la gerarchia dei controlli, mantenendo l'identità Streams AIO
+la gerarchia dei controlli e la navigazione laterale. Il verde acqua identifica Streams AIO
 Recovery. Il repository di riferimento dichiara
 [AGPL-3.0](https://github.com/Viren070/AIOStreams/blob/6ca32ed21e3036d87c35c49b24f2cf507d065ed1/LICENSE);
 questo riferimento non autorizza a importarne in futuro codice o asset senza
@@ -34,32 +34,36 @@ valutarne licenza e attribuzioni.
 
 ## Palette e dimensioni
 
-Questi sono i valori di riferimento, non un vincolo su ogni singolo pixel.
+La versione dev.14 usa i colori del tema locale in `recovery_gui/web/app.css`.
 Gli stati devono distinguersi anche attraverso testo e icone, oltre al colore.
 
 | Ruolo | Riferimento |
 | --- | --- |
-| Sfondo | `#070707` |
-| Card | `#0B0B0B` |
-| Superficie secondaria | `#101010` / `#1C1C1C` |
-| Testo | `#D1D1D1` |
-| Testo secondario | `#8F8F8F` |
-| Bordo discreto | bianco al 10% |
-| Azione primaria | `#6152DF` |
-| Azione primaria, interazione | `#5243CB` |
-| Accento testuale su scuro | `#C7C2FF` |
-| Verificato | `#68B695` |
-| Da controllare | `#E4AD81` |
-| Errore | `#E48181` |
-| Raggio controlli / card | 8 / 12 px |
+| Sfondo | `#0A0F16` |
+| Card | `#111A25` |
+| Superficie secondaria | `#182332` / `#1B2B39` |
+| Testo | `#D5DEEA` |
+| Testo secondario | `#A3B2C5` |
+| Bordo discreto | `#263343` |
+| Azione primaria | `#61E5C4` |
+| Azione primaria, interazione | `#86F5D9` |
+| Accento testuale su scuro | `#77E9CD` |
+| Verificato | `#73E8B3` |
+| Da controllare | `#FFC579` |
+| Errore | `#FFACB3` |
+| Raggio controlli / card | 9 / 14 px |
 | Altezza normale dei controlli | circa 40 px |
 | Passi di spaziatura | 8, 16, 24, 32 px |
 
-Nel riferimento il font è Inter e la sidebar desktop usa una barra di sole icone.
-Qui si preferiscono font locali e **icone accompagnate da etichette italiane**:
-un utente che esegue un recupero deve riconoscere subito la destinazione di ogni
-azione. Lo stato attivo usa una superficie leggermente più chiara; il viola resta
-riservato alle azioni e agli elementi che richiedono attenzione.
+La navigazione usa Segoe UI e icone accompagnate da etichette italiane. Fino a
+1060 px di larghezza la barra mostra le sole icone con un titolo al passaggio
+del mouse. Il riepilogo distingue la prova affiancata dal recupero in produzione
+e mostra la destinazione dei domini. Le sei fasi si aggiornano con gli eventi del backend.
+
+Per rigenerare le schermate della guida, usa Node e Playwright con Chromium.
+Dalla radice del progetto esegui `node tests/capture_guide.cjs`. Puoi passare come
+primo argomento il percorso dell'eseguibile di Chrome. I dati sono dimostrativi
+e il test intercetta le richieste della pagina. Il contorno ambra serve solo nella guida.
 
 ## Percorsi e stati dell'operazione
 

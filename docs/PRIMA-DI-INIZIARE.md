@@ -1,11 +1,11 @@
-# Prima di iniziare — Streams AIO Recovery 0.5.0-dev.13
+# Prima di iniziare — Streams AIO Recovery 0.5.0-dev.14
 
 Questa è un'**anteprima**, con interfaccia scura e scheda **Aggiungi servizio**. Per i backup con nove allegati usa questa anteprima. Le versioni 0.4.19 e dev.8 non accettano il formato attuale. Scegli il percorso adatto prima di usare le VM.
 
-- [Release 0.5.0-dev.13 e download](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13)
-- [Guida illustrata completa](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/README.md)
-- [Guida Aggiungi servizio](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/docs/AGGIUNGI-SERVIZIO.md)
-- [Note e verifiche dell'anteprima](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.13/docs/RELEASE-NOTES-v0.5.0-dev.13.md)
+- [Release 0.5.0-dev.14 e download](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.14)
+- [Guida illustrata completa](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.14/README.md)
+- [Guida Aggiungi servizio](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.14/docs/AGGIUNGI-SERVIZIO.md)
+- [Note e verifiche dell'anteprima](https://github.com/dav1dera/streams-aio-recovery-gui/blob/v0.5.0-dev.14/docs/RELEASE-NOTES-v0.5.0-dev.14.md)
 
 ## 1. Scarica e apri il programma
 

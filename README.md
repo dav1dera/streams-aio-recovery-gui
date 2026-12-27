@@ -1,200 +1,158 @@
-# Streams AIO Recovery
+![Streams AIO · Recovery GUI](docs/images/streams-aio-banner.svg)
 
-**Guida illustrata in italiano: recupero su due VM, ripresa di un tentativo e aggiunta di un servizio allo stack attivo.**
+<div align="center">
 
-| Versione | Stato e uso |
-| --- | --- |
-| **[0.5.0-dev.13 per i backup attuali](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13)** | Supporta i backup con nove allegati e Nginx Proxy Manager 2.16.0 e 2.17.1. [Novità e limiti](docs/RELEASE-NOTES-v0.5.0-dev.13.md). |
-| **0.4.19 stabile per backup precedenti** | [Programma e checksum della release](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.4.19). |
-| **0.5.0-dev.12 in anteprima** | Aggiornamento dei file pubblici dalla GUI, inventario coerente, verifica GitHub e backup. Tema Homepage verificato con l’immagine reale e Chromium. [Dettagli](docs/RELEASE-NOTES-v0.5.0-dev.12.md). |
-| **0.5.0-dev.11 in anteprima** | Verifiche preventive, preparazione strumenti dalla GUI, ripresa delle aggiunte dopo chiusura e verifica dei segreti Agent prima dell’avvio. [Dettagli](docs/RELEASE-NOTES-v0.5.0-dev.11.md). |
-| **0.5.0-dev.10 in anteprima** | Corregge `SERVICE_RESPONSE_INVALID` durante la verifica di gruppi di servizi, conservando il formato delle risposte atteso dalla GUI. |
-| **0.5.0-dev.9 locale, in sviluppo** | Gruppi di servizi, file pubblici, montaggi e dati: [nuova guida](docs/SERVICE-RESOURCES.md). Build di prova, con aggiornamento coordinato dei worker; nessuna nuova prova sulle VM reali attestata. |
-| **0.5.0-dev.8 in anteprima** | [Programma, sorgenti e checksum](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.8). Interfaccia scura e scheda **Aggiungi servizio**; [sorgenti su main](https://github.com/dav1dera/streams-aio-recovery-gui/tree/main). Non è una release stabile. |
+**Recovery GUI** · [Stack sanitizzato](https://github.com/dav1dera/streams-aio-sanitized) · [Backup DR](https://github.com/dav1dera/streams-aio-dr) (privato)
 
-Le immagini di questa guida mostrano la **0.5.0-dev.8**, con dati dimostrativi e richiami numerati. Sono schermate della vera interfaccia, preparate per spiegare i comandi; non attestano un'esecuzione sulle VM per ciascuna immagine. La versione stabile ha un aspetto diverso.
+[![Test GUI e Windows](https://github.com/dav1dera/streams-aio-recovery-gui/actions/workflows/verify-build.yml/badge.svg?branch=main)](https://github.com/dav1dera/streams-aio-recovery-gui/actions/workflows/verify-build.yml)
 
-**Prova reale completata sulla precedente dev.8:** preparazione del laboratorio e aggiunta del servizio `prova-agent` sulle VM `.30` e `.33`, compresi segreto Infisical, Agent e risposta HTTP. **Da completare nell'anteprima:** un nuovo recupero dell'intero stack da VM pulite, la pubblicazione GitHub con nuovo backup e la verifica dopo riavvio.
+</div>
 
-## Indice
+Ripristina Streams AIO da Windows su due VM Ubuntu, una per le applicazioni e una per Infisical. Se lo stack è già attivo, puoi aggiungere un servizio senza ripristinare i database.
 
-- [1. Come funziona il sistema](#1-come-funziona-il-sistema)
-- [2. Prima di iniziare](#2-prima-di-iniziare)
-- [3. Accessi e backup](#3-accessi-e-backup)
-- [4. Domini, AdGuard e router](#4-domini-adguard-e-router)
-- [5. Ripristinare da zero](#5-ripristinare-da-zero)
-- [6. Riprendere un recupero interrotto](#6-riprendere-un-recupero-interrotto)
-- [7. Aggiungere servizi a una VM già attiva](#7-aggiungere-servizi-a-una-vm-già-attiva)
-- [8. Provare l'aggiunta su due VM di laboratorio](#8-provare-laggiunta-su-due-vm-di-laboratorio)
-- [9. Modifiche quotidiane, GitHub e backup](#9-modifiche-quotidiane-github-e-backup)
-- [10. Cosa contiene il backup e cosa conservare](#10-cosa-contiene-il-backup-e-cosa-conservare)
-- [Aggiungere un container: sei passaggi manuali](#aggiungere-un-container-sei-passaggi)
-- [Verifiche, limiti e altre guide](#verifiche-limiti-e-altre-guide)
+### [Scarica la GUI per Windows · v0.5.0-dev.14 ↗](https://github.com/dav1dera/streams-aio-recovery-gui/releases/download/v0.5.0-dev.14/StreamsAIO-Recovery.exe)
 
-## 1. Come funziona il sistema
+Anteprima per i backup attuali · [Checksum SHA-256](https://github.com/dav1dera/streams-aio-recovery-gui/releases/download/v0.5.0-dev.14/SHA256SUMS) · [Note e sorgenti](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.14)
 
-La GUI Windows recupera **Infisical su una VM separata** e **Streams AIO sull'altra**. Ripristina le configurazioni previste, i segreti e i database AIO/NPM; installa Agent e tunnel SSH, adatta i collegamenti interni e controlla servizi e HTTPS.
+<details>
+<summary><strong>Prima di aprire il programma</strong> · requisiti e verifica del download</summary>
 
-```mermaid
-flowchart LR
-    INF[VM Infisical: segreti] -->|Agent e tunnel SSH| VM[VM stack: Compose e servizi]
-    VM -->|configurazioni pubbliche| PUB[GitHub: streams-aio-sanitized]
-    INF -->|database e configurazioni cifrati| DR[GitHub privato: streams-aio-dr]
-    VM -->|snapshot AIO e NPM cifrati| DR
-    PUB --> GUI[Recovery GUI Windows]
-    DR --> GUI
-    KEY[Chiave age custodita a parte] --> GUI
-    GUI --> NEW[Due VM di destinazione]
-```
-
-| Componente | Contenuto |
-| --- | --- |
-| **VM stack** | Applicazioni, NPM, Compose, file pubblici, Agent e, quando installati, worker di sincronizzazione e backup. |
-| **VM Infisical** | Backend Infisical, suo PostgreSQL e Redis; sorgente dei valori privati. |
-| [streams-aio-sanitized](https://github.com/dav1dera/streams-aio-sanitized) | Compose, configurazioni pubbliche, template e riferimenti alle immagini. |
-| **streams-aio-dr**, privato | Strumenti DR e release dei backup cifrati. |
-| **Questo repository** | GUI, istruzioni, test e programma Windows. |
-
-**Il progetto è adattato al deployment di riferimento.** Usa `dav1dera/streams-aio-sanitized` e `dav1dera/streams-aio-dr`, con percorsi, identità e contratti di recupero specifici. Non offre un selettore per repository arbitrari. Per realizzare un impianto proprio occorre adattare questi riferimenti e collaudare il primo backup: [setup iniziale](docs/SETUP-DA-ZERO.md). Clonare il repository pubblico non crea i segreti o un backup privato.
-
-## 2. Prima di iniziare
-
-| Occorrente | Requisito |
-| --- | --- |
-| **Windows** | Eseguibile della versione scelta; nell'anteprima anche Edge WebView2, normalmente presente con Edge. Python non è richiesto. |
-| **VM stack** | Ubuntu Server 24.04 o 26.04 amd64, OpenSSH, utente sudo con UID/GID 1000. Indicativamente 4 core, 8 GiB RAM, 80 GiB disco. |
-| **VM Infisical** | Stessi requisiti di sistema e un indirizzo distinto. Indicativamente 2 core, 4 GiB RAM, 32 GiB disco. |
-| **Recupero completo** | Backup completo schema 2, accesso GitHub e almeno una chiave age privata compatibile. |
-| **Rete** | Internet, spazio per immagini e ripristino, DNS e inoltri predisposti per il recupero completo. |
-
-Dimensiona le risorse per il tuo carico. La GUI installa Docker se manca; **non crea le VM e non installa Ubuntu**. [Preparare le VM in Proxmox](docs/PROXMOX.md).
-
-Per i backup attuali scarica dalla [release 0.5.0-dev.13](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.5.0-dev.13) **StreamsAIO-Recovery.exe**, **SHA256SUMS** e **PRIMA-DI-INIZIARE.md**. Lo ZIP contiene i sorgenti. La 0.4.19 e la dev.8 rifiutano i backup che includono anche `services-state.tar.gz.age`. Nelle [note della versione](docs/RELEASE-NOTES-v0.5.0-dev.13.md) trovi i controlli previsti e i limiti della prova.
-
-Verifica il checksum della stessa release prima di eseguire il programma:
+Su Windows serve Microsoft Edge WebView2 Runtime. Puoi usare l’eseguibile senza installare Python. Chiudi la versione precedente e scarica programma e checksum della stessa release in una cartella. Apri PowerShell in quella cartella e verifica l’impronta del programma.
 
 ```powershell
 Get-FileHash .\StreamsAIO-Recovery.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS
 ```
 
-L'eseguibile non è firmato con Authenticode. Chiudendo la GUI devi reinserire le credenziali. Il recupero conserva sulle VM copie private della chiave age e dei dati di lavoro per la ripresa. Proteggi anche gli snapshot delle VM. Confronta l'impronta SSH con la console della VM quando richiesto; una VM ricreata può avere una nuova chiave anche sullo stesso IP.
+Confronta l’impronta con la riga di `StreamsAIO-Recovery.exe`. Se differisce, fermati. L’eseguibile è privo di firma Authenticode.
 
-## 3. Accessi e backup
+L’[edizione stabile 0.4.19](https://github.com/dav1dera/streams-aio-recovery-gui/releases/tag/v0.4.19) è destinata ai backup precedenti. Per i punti con nove allegati o Nginx Proxy Manager 2.17.1 usa l’anteprima indicata sopra.
 
-![Accessi e backup: le due VM, GitHub e chiave age](docs/screenshots/v050-dev8/01-accessi.png)
+</details>
 
-**Richiami nell'immagine:** **1** accesso alla VM stack · **2** accesso alla VM Infisical · **3** token GitHub e backup · **4** chiave age.
+## Da dove parti?
 
-1. Apri **Accessi e backup**. Inserisci IP attuale, utente e porta SSH di entrambe le VM; usa la password oppure una chiave SSH autorizzata. Compila sudo e passphrase soltanto quando necessari.
-2. Inserisci un token GitHub con **Contents: Read** sui due repository di recupero. Non serve scrittura per ripristinare.
-3. Premi **Carica backup** e scegli un punto completo. La GUI verifica release e manifest e compila il commit associato.
-4. Nel riquadro age scegli **File** oppure, nell'anteprima, **Incolla**. Usa una chiave privata `AGE-SECRET-KEY-1…` PRIMARY o RECOVERY compatibile con quel backup.
-
-**Age, SSH e Infisical sono credenziali diverse.** La chiave pubblica `age1…` non decifra; la parola PRIMARY è solo un'etichetta, non va aggiunta alla chiave. La chiave age non va nel campo SSH. Con accesso SSH tramite password lascia vuoto il campo della chiave SSH.
-
-Con **Incolla**, la GUI usa un campo mascherato e trasferisce la chiave direttamente via SFTP a un file remoto privato `0600`, senza creare un file temporaneo Windows. Non la include in esiti o piani. Conservane comunque una copia protetta fuori dal PC.
-
-Per **aggiungere un servizio allo stack già attivo**, bastano gli accessi SSH della VM stack e, se necessari, quelli API Infisical descritti sotto: **non devi caricare un backup o ripristinare le VM**.
-
-## 4. Domini, AdGuard e router
-
-![Modalità di recupero e indirizzo previsto per i domini](docs/screenshots/v050-dev8/02-domini.png)
-
-**Richiami:** **1** modalità · **2** indirizzo previsto · **3** promemoria DNS e router.
-
-Questa preparazione è **manuale**. La GUI adatta i collegamenti interni allo stack, ma **non modifica AdGuard, i DNS di sistema Ubuntu o il router**. Il campo dell'indirizzo previsto verifica l'instradamento; non lo crea.
-
-1. Nel DNS locale/AdGuard porta i domini recuperati all'**IP della VM stack**, dove gira NPM. Controlla anche i record espliciti di Headscale e Infisical: possono prevalere sul wildcard.
-2. Anche il **dominio HTTPS Infisical** raggiunge NPM sulla VM stack, che inoltra alla VM Infisical separata. Non puntarlo direttamente al database.
-3. Nel router inoltra **TCP 80 e 443 alla sola VM stack**. Adegua separatamente le altre porte realmente necessarie.
-4. Verifica DNS pubblico, firewall, provider dei certificati, VPN e NAT loopback. I nomi devono funzionare da client, VM e container, incluso Gluetun. Una modifica al solo file `hosts` di Windows non basta.
-
-Esempio con stack `.30` e Infisical `.33`: i domini AIO, Headscale e il dominio HTTPS Infisical raggiungono **`.30`**; il collegamento privato di Infisical raggiunge **`.33`**. Gli indirizzi sono esempi, non vincoli del programma.
-
-| Modalità | Effetto |
+| Situazione | Percorso |
 | --- | --- |
-| **Prova affiancata alle VM operative** | Recupera lo stack escludendo DDNS, WUD/Watchtower e Deunhealth. Richiede comunque un percorso DNS e di rete verso la VM di prova. |
-| **Recupero della produzione** | Completa anche l'avvio dei controller pubblici, per ultimi. Prima di usare gli stessi domini spegni le originali ed evita istanze concorrenti. |
+| Hai due VM vuote e un backup completo | [Crea da zero](#crea-da-zero) |
+| Il recupero si è interrotto | [Rileva e continua](#rileva-e-continua) |
+| Hai uno stack operativo | [Aggiungi servizio](#aggiungi-servizio) |
+| Vuoi provare un solo servizio su VM dedicate | [Collaudo locale](#collaudo-locale) |
+| Preferisci modificare Compose e Agent a mano | [Guida in sei passaggi](#aggiungere-un-container-in-sei-passaggi) |
+| Devi ancora creare il primo backup | [Configura le due VM, Infisical e GitHub](docs/SETUP-DA-ZERO.md) |
 
-La prova affiancata non genera domini nuovi né isolamento automatico: spostando gli stessi DNS e inoltri sposti il traffico. Per una prova completa in modalità produzione puoi spegnere temporaneamente le originali, conservando i valori da ripristinare.
+Il backup privato indica il commit esatto dello stack pubblico. La GUI usa i repository di `dav1dera` indicati sopra. Per un impianto personale adatta prima repository, percorsi e identità.
 
-## 5. Ripristinare da zero
+## Crea da zero
 
-![Panoramica: backup selezionato, Crea da zero e fasi](docs/screenshots/v050-dev8/03-crea-da-zero.png)
+![Panoramica con le VM di destinazione, il punto di recupero e il pulsante Crea da zero](docs/screenshots/v050-dev14/03-crea-da-zero.png)
 
-**Richiami:** **1** punto selezionato · **2** Crea da zero · **3** avanzamento dei controlli.
+**1 · Prepara le destinazioni**
 
-1. Prepara **due VM vuote di applicazioni, volumi e precedenti recuperi**. Se puoi, crea uno snapshot Ubuntu pulito prima della prova. Docker può essere già installato.
-2. Compila [Accessi e backup](#3-accessi-e-backup), poi [domini e instradamento](#4-domini-adguard-e-router).
-3. Per sostituire le originali, spegnile e verifica DNS e porte verso la destinazione. Per collaudare tutti i controller scegli **Recupero della produzione** con le stesse precauzioni.
-4. Apri **Panoramica**, controlla ancora le due VM e il backup, poi premi **Crea da zero** una volta.
-5. Lascia PC e VM accesi e attendi l'esito. Non eseguire un secondo recupero o modifiche parallele.
+Prepara [due VM vuote](docs/PROXMOX.md) con IP distinti, Ubuntu Server 24.04 o 26.04 amd64, Internet, OpenSSH e utenti sudo con UID/GID 1000. Crea uno snapshot pulito prima della prova. La GUI installa Docker se manca.
 
-La GUI recupera prima Infisical, poi lo stack e i database previsti; installa Agent e tunnel persistenti, adatta i collegamenti tra le VM e verifica immagini, servizi, NPM, HTTPS, Headscale/Headplane, Tailscale e CometNet. Una fase diventa verificata dopo il suo controllo.
+**2 · Apri Accessi e backup**
 
-**Crea da zero non cancella un'installazione esistente.** Se trova un tentativo riconoscibile, usa il percorso di ripresa. Se la VM proviene dal laboratorio **Collaudo locale**, riparti dal suo snapshot pulito prima del recupero completo: il laboratorio ha uno stato e finalità diversi.
+1. Inserisci IP, utente e password SSH di entrambe le VM. Se usi una chiave SSH, selezionala nella scheda della VM. Porta, password sudo diversa e passphrase sono in **Opzioni avanzate**.
+2. Inserisci un token GitHub con `Contents: Read` sui due repository. Premi **Carica backup** e scegli un punto completo. La GUI ricava il commit associato.
+3. Scegli **File della chiave** o **Incolla chiave**. Basta una chiave age privata PRIMARY o RECOVERY compatibile, a partire da `AGE-SECRET-KEY-1…`. Ometti l’etichetta PRIMARY. La chiave pubblica `age1…` non decifra il backup.
 
-### Dopo il completamento
+<details>
+<summary>Vedi i campi di accesso e le precauzioni sulle chiavi</summary>
 
-- Accedi a Infisical, NPM, AIOStreams e AIOMetadata; controlla profili e integrazioni e prova gli addon in Stremio.
-- Prova HTTPS e la funzione reale delle applicazioni dai dispositivi previsti. Un container sano non prova che il client raggiunga l'addon.
-- NPM può conservare proxy verso altri dispositivi: il recupero delle due VM non ricrea quei server. Gli avvisi esterni vanno valutati singolarmente.
-- Riavvia **entrambe le VM** e ripeti le prove di Agent, tunnel e applicazioni per verificare la persistenza nel tuo ambiente.
-- **Dopo una sostituzione definitiva reinstalla e verifica i worker di sincronizzazione pubblica e backup DR: il recupero completo non li reinstalla automaticamente.** Segui le [istruzioni del worker pubblico](https://github.com/dav1dera/streams-aio-sanitized#attivare-la-sincronizzazione) e le [istruzioni DR](https://github.com/dav1dera/streams-aio-dr#install-on-docker-stack), quindi verifica un nuovo backup pubblicato.
+![Accessi alle due VM, token GitHub, backup e chiave age](docs/screenshots/v050-dev14/01-accessi.png)
 
-Per tornare alle originali dopo una prova: spegni le VM recuperate, ripristina DNS/rewrite e inoltri router, poi riaccendi le originali. Evita due gruppi di controller o due coordinatori DR attivi sullo stesso ambiente.
+Dimensionamento indicativo per lo stack di riferimento, da adattare al carico.
 
-## 6. Riprendere un recupero interrotto
+| VM | CPU | RAM | Disco |
+| --- | --- | --- | --- |
+| Stack | 4 core | 8 GiB | 80 GiB |
+| Infisical | 2 core | 4 GiB | 32 GiB |
 
-![Ripresa: stesso punto di recupero, Rileva e continua e salvataggio esiti](docs/screenshots/v050-dev8/04-riprendi.png)
+Con autenticazione SSH tramite password lascia vuoto il campo della chiave SSH. Alla richiesta di conferma confronta l’impronta con quella della console della VM. Una macchina ricreata può avere una chiave diversa anche sullo stesso IP.
 
-**Richiami:** **1** stesso backup · **2** Rileva e continua · **3** Salva esiti.
+Alla riapertura devi reinserire le credenziali. La chiave age incollata passa via SFTP a un file remoto privato `0600` senza file temporaneo su Windows. Per la ripresa sulle VM restano copie private della chiave e dei dati di lavoro. Proteggi anche gli snapshot.
 
-1. Conserva le VM e i checkpoint. Premi **Salva esiti** e leggi il codice e il passo che si è fermato.
-2. Correggi la causa indicata: accessi SSH, spazio, instradamento o configurazione richiesta. Non cancellare checkpoint o database per superare il controllo.
-3. Se hai chiuso la GUI, reinserisci gli accessi e scegli **lo stesso backup del tentativo**, anche se ne esiste uno più recente. Il suo commit si aggiorna dal manifest.
-4. In **Panoramica** premi **Rileva e continua**, oppure il pulsante di ripresa nell'errore. Attendi la verifica di proprietà, identità e punto remoto.
-5. La GUI riprende solo lo stato riconosciuto; un backup o una macchina incompatibili vengono conservati e rifiutati.
+</details>
 
-| Messaggio | Controllo da fare |
+**3 · Scegli la modalità e prepara la rete**
+
+| Modalità | Servizi avviati |
 | --- | --- |
-| **EXISTING_STACK_REFUSED** | Hai usato Crea da zero su un tentativo esistente: passa a Rileva e continua. |
-| **FOREIGN_RECOVERY_STATE / errore di scope** | Confronta VM, backup e commit con quelli originali del tentativo. Non forzare la proprietà. |
-| **Errore SSH** | Leggi la VM coinvolta; verifica IP, porta, utente, password/chiave e impronta. Una porta 22 aperta non prova l'autenticazione. |
-| **TLS / dominio / DNS Headscale** | Controlla l'intero percorso DNS → router → NPM della nuova VM. Un pannello della vecchia VM raggiungibile non prova il recupero. |
-| **APPLICATION_HEALTH_WAIT_FAILED** | Salva il report e identifica il servizio e il controllo falliti. Non considerare tutti i container pronti perché sono in esecuzione. |
+| **Prova affiancata alle VM operative** | Stack applicativo con DDNS, WUD/Watchtower e Deunhealth esclusi. Servono comunque domini raggiungibili sulla VM di prova. |
+| **Recupero della produzione** | Anche i servizi automatici, per ultimi. Spegni le VM originali prima del passaggio per evitare due istanze concorrenti. |
 
-Se funziona dal telefono e non da Windows, confronta DNS del client, cache, DNS sicuro e VPN. Potrebbero raggiungere destinazioni diverse. [Diagnostica dettagliata](docs/USAGE.md).
+> [!IMPORTANT]
+> In **Domini e instradamento** inserisci l’IP che i domini devono raggiungere. La GUI verifica la destinazione. **AdGuard, DNS di sistema e router restano a tuo carico.** Spostare gli stessi domini e inoltri trasferisce traffico reale anche in prova.
 
-## 7. Aggiungere servizi a una VM già attiva
+- In AdGuard indirizza i domini AIO, Headscale e **anche il dominio HTTPS di Infisical** alla **VM stack**. Nginx Proxy Manager (NPM) inoltra le richieste a Infisical sull’altra VM. Controlla i record espliciti che prevalgono sui wildcard.
+- Inoltra **TCP 80 e 443 alla sola VM stack**. Verifica DNS pubblico, firewall, certificati e altre porte richieste. Controlla la risoluzione da client, VM e container.
 
-**Non serve un ripristino.** Questa procedura aggiunge un servizio nuovo allo stack attuale; non ripristina un backup sopra i database esistenti e non avvia nuovamente tutto lo stack.
+<details>
+<summary>Vedi un esempio di instradamento</summary>
 
-L'anteprima supporta servizi **senza dati persistenti propri**, definiti in Compose e `.env`. Rifiuta mount, socket Docker, immagini con volumi anonimi, `build`, `include`, `extends` e anchor YAML. Un nuovo database o file di configurazione aggiuntivo richiede un percorso dedicato. Leggi [uso e limiti dell'anteprima](docs/AGGIUNGI-SERVIZIO.md).
+![Selezione della modalità e indirizzo previsto per i domini](docs/screenshots/v050-dev14/02-domini.png)
 
-### 7.1 Destinazione: scegli lo stack attuale
+Con stack su `192.168.178.30` e Infisical su `192.168.178.33`, se i domini locali raggiungono direttamente NPM, indica `192.168.178.30`. La GUI usa la `.33` per l’accesso alla seconda VM. Se i domini usano un IP pubblico, indica quello previsto dal tuo instradamento.
 
-![Destinazione: stack esistente o laboratorio e controllo HTTP](docs/screenshots/v050-dev8/09-destinazione.png)
+</details>
 
-**Richiami:** **1** tipo di destinazione · **2** cartella e controllo HTTP · **3** preparazione riservata al laboratorio. La schermata mostra anche il riquadro di laboratorio: su una VM attiva seleziona **Stack esistente**.
+**4 · Avvia da Panoramica**
 
-1. In **Accessi e backup** inserisci l'accesso SSH della VM stack attuale. Non occorre scegliere un backup o compilare la seconda VM per questa aggiunta.
-2. Apri **Aggiungi servizio → Destinazione** e scegli **Stack esistente**, per il percorso completo con pubblicazione e backup.
-3. Indica la cartella reale, per esempio `/home/pi/streams-aio`. Agent, worker pubblico e coordinatore DR devono essere già installati e funzionanti sulla VM.
-4. Se il servizio non offre Docker HEALTHCHECK, inserisci un endpoint HTTP locale della **VM stack**. Per l'esempio sotto: `http://127.0.0.1:18089/health`.
+Premi **Conserva per questa sessione**. In **Panoramica** controlla le VM e il backup, poi premi **Crea da zero** una volta. Lascia accesi PC e VM. La GUI recupera Infisical, collega l’Agent via tunnel SSH persistente, adatta gli indirizzi interni di NPM, Headscale e Homepage e verifica immagini, servizi e HTTPS.
 
-Quell'URL va nel campo **Controllo HTTP locale**, non nel browser Windows. La GUI lo prova sulla VM dopo aver avviato il servizio. Non premere **Prepara le VM di collaudo** su uno stack attivo.
+**5 · Verifica il risultato**
 
-### 7.2 Servizio: inserisci Compose e variabili
+- [ ] Apri Infisical, NPM, AIOStreams e AIOMetadata. Prova gli addon in Stremio dai dispositivi abituali.
+- [ ] Controlla gli avvisi sulle destinazioni NPM esterne. Gli altri dispositivi restano fuori dal recupero.
+- [ ] Riavvia entrambe le VM e verifica di nuovo Agent, tunnel, servizi e accesso dai client.
+- [ ] In produzione, reinstalla [sincronizzazione pubblica](https://github.com/dav1dera/streams-aio-sanitized#attivare-la-sincronizzazione) e [coordinatore DR](https://github.com/dav1dera/streams-aio-dr#install-on-docker-stack). La GUI non li reinstalla automaticamente. [Controlla il prossimo backup](#sincronizzazione-e-backup).
 
-![Servizio: nome, blocco Compose e variabili](docs/screenshots/v050-dev8/05-servizio.png)
+Per tornare alle originali dopo una prova, spegni le VM recuperate e ripristina DNS e inoltri prima di riaccendere le originali.
 
-**Richiami:** **1** nome nuovo · **2** Compose · **3** variabili del servizio.
+## Rileva e continua
 
-Esempio usato nel collaudo locale, con un segreto fittizio destinato a verificare il collegamento all'Agent:
+![Ripresa di un recupero con il backup del tentativo precedente](docs/screenshots/v050-dev14/04-riprendi.png)
 
-**Nome:** `prova-agent`
+1. Premi **Salva esiti**. Conserva le VM, i database e i punti di ripresa.
+2. Risolvi la causa del blocco. Se hai chiuso la GUI, reinserisci gli accessi e seleziona **lo stesso backup del tentativo**, anche quando ne esiste uno più recente.
+3. Apri **Panoramica → Rileva e continua**. La GUI verifica macchina, proprietario e punto di recupero prima di continuare.
+
+<details>
+<summary><strong>Il recupero si ferma ancora?</strong> · controlli in base al messaggio</summary>
+
+| Messaggio | Cosa controllare |
+| --- | --- |
+| `EXISTING_STACK_REFUSED` | Su un tentativo esistente usa **Rileva e continua**. **Crea da zero** richiede VM vuote. |
+| `FOREIGN_RECOVERY_STATE` o errore di identità | Confronta VM, utente, tag e commit con il tentativo originale. Evita cancellazioni o cambi di proprietà. |
+| Errore SSH | Verifica IP, porta, utente, autenticazione e impronta sulla VM indicata. |
+| Dominio, TLS o DNS Headscale | Verifica che il percorso DNS → router → NPM arrivi alla nuova VM. Se il telefono funziona e Windows no, confronta resolver, cache, DNS sicuro e VPN. |
+| `TLS_NPM_VERSION_UNSUPPORTED` | Sono supportati NPM 2.16.0 e 2.17.1. Conserva il punto e cerca una versione GUI compatibile. |
+| `APPLICATION_HEALTH_WAIT_FAILED` | In **Salva esiti** individua il servizio e il controllo fallito. Un container in esecuzione può essere ancora indisponibile. |
+
+[Apri la diagnostica dettagliata](docs/USAGE.md)
+
+</details>
+
+## Aggiungi servizio
+
+Servono SSH sulla **VM stack** e, per i segreti, l’accesso API a Infisical. Puoi procedere senza caricare un backup o inserire la chiave age. Verifica prima che Agent, sincronizzazione pubblica e coordinatore DR siano attivi.
+
+![Piano del servizio con controlli sulla VM, collegamento Agent e verifica finale](docs/screenshots/v050-dev14/07-verifica.png)
+
+1. **Destinazione** · Compila gli accessi della VM stack. Apri **Aggiungi servizio → Stack esistente** e verifica la cartella, ad esempio `/home/pi/streams-aio`. Se manca un controllo Docker, indica l’URL HTTP locale del servizio sulla VM.
+2. **Servizio** · Incolla Compose e variabili oppure importa un pacchetto. Per file pubblici puoi usare `data/<servizio>/public/`. Premi **Analizza servizio**.
+3. **Dati e segreti** · Verifica cosa conservare. Lascia pubbliche le impostazioni condivisibili. Assegna a Infisical password, token e URL con credenziali. Conferma la scelta e premi **Prepara il piano**.
+4. **Verifica** · Premi **Verifica VM**. Risolvi i conflitti e, se richiesto, usa **Prepara strumenti VM** e verifica di nuovo. Premi **Aggiungi e verifica**. Controlla il servizio, il file dell’Agent, la pubblicazione su GitHub e **il tag del nuovo backup verificato**.
+
+<details>
+<summary><strong>Esempio completo</strong> · aggiungi un servizio di prova con un segreto</summary>
+
+Nella fase **Destinazione**, se la porta è libera, inserisci `http://127.0.0.1:18089/health` in **Controllo HTTP locale**. La GUI apre l’URL dalla VM stack dopo l’avvio. Nel browser di Windows `127.0.0.1` indica invece il PC.
+
+![Scelta dello stack, percorso e controllo HTTP sulla VM](docs/screenshots/v050-dev14/09-destinazione.png)
+
+Nella fase **Servizio**, assegna il nome `prova-agent` e incolla questo Compose.
 
 ```yaml
 services:
@@ -205,150 +163,160 @@ services:
       - "127.0.0.1:18089:80"
 ```
 
-**Variabili del servizio (.ENV):**
+In **Variabili del servizio** usa un valore di prova fittizio.
 
 ```dotenv
 WHOAMI_PORT_NUMBER=80
 TEST_API_TOKEN=solo-collaudo-infisical
 ```
 
-Scegli un nome e una porta liberi. Non riusare `prova-agent` se esiste già da una prova precedente. Il valore `TEST_API_TOKEN` serve soltanto al test Infisical → Agent → container; non abilita un'autenticazione in whoami.
+![Editor Compose e variabili del servizio](docs/screenshots/v050-dev14/05-servizio.png)
 
-### 7.3 Segreti: conferma pubblico/privato e collega Infisical
+Dopo **Analizza servizio**, assegna `WHOAMI_PORT_NUMBER` al file pubblico e `TEST_API_TOKEN` a Infisical. Per le credenziali reali usa il campo mascherato **Imposta valore**.
 
-![Segreti: classificazione, valore privato e accesso a Infisical](docs/screenshots/v050-dev8/06-segreti.png)
+![Destinazione delle variabili e dati di accesso per Infisical](docs/screenshots/v050-dev14/06-segreti.png)
 
-**Richiami:** **1** classificazione · **2** valore privato mascherato · **3** progetto, ambiente e token · **4** conferma della revisione.
+- Nel progetto Infisical copia il **Project ID** da **Settings** e indica l’ambiente, ad esempio `prod`.
+- Crea una **Machine Identity** dedicata alla GUI. Configura **Token Auth → Add Token** e assegna l’identità al progetto con lettura e creazione di cartelle e segreti. Inserisci il token Infisical, distinto dal Client Secret di Universal Auth e dal token GitHub.
+- L’identità separata dell’Agent deve poter leggere `/prova-agent`. Se la GUI riconosce il tunnel dell’Agent, lascia vuoto l’HTTPS alternativo. Altrimenti usa l’indirizzo HTTPS dell’istanza con certificato valido.
 
-1. Premi **Analizza variabili** e conferma `WHOAMI_PORT_NUMBER` **Pubblica**, `TEST_API_TOKEN` **Infisical** (valore privato). I suggerimenti dal nome non sostituiscono la tua verifica.
-2. Se richiesto, inserisci il valore nel campo mascherato e premi **Imposta valore**. Non mettere credenziali negli env pubblici.
-3. Inserisci **Project ID**, ambiente `prod` e un **access token Infisical** autorizzato a leggere e creare cartelle e segreti. Il token GitHub e il Client Secret Universal Auth non sono quel token.
-4. Per generare il token: nell'organizzazione apri **Access Control → Machine Identities → Create** e crea un'identità dedicata. Nella sua sezione Authentication sostituisci Universal Auth con **Token Auth**, poi premi **Add Token**. Nel progetto apri **Access Control → Machine Identities → Assign Existing** e assegnale **Member**, oppure un ruolo dedicato con i permessi necessari. Modifica soltanto la nuova identità, lasciando invariata quella dell'Agent. [Istruzioni ufficiali Token Auth](https://infisical.com/docs/documentation/platform/identities/token-auth).
-5. Verifica che l'identità dell'Agent possa già leggere `/<nome-servizio>`. La GUI non amplia automaticamente i suoi permessi.
-6. Lascia **HTTPS alternativo** vuoto quando l'Agent ha un tunnel riconosciuto. Le API usano quel tunnel attraverso la connessione SSH alla VM stack; altrimenti serve l'HTTPS corretto dell'istanza Infisical.
-7. Conferma **Ho verificato la scelta pubblico/privato delle variabili** e premi **Prepara il piano**.
+Conferma i dati, prepara il piano, verifica la VM e avvia l’aggiunta. L’Agent genera `.secrets/prova-agent.env`. Il servizio legge prima `data/prova-agent/.env` e poi il file privato. Se trova un segreto diverso da quello atteso, la GUI segnala il conflitto e conserva il valore esistente.
 
-Nel laboratorio usa l'Infisical di prova: per esempio `.33`. Il suo pannello può essere `http://192.168.178.33/` se il backend è pubblicato sulla porta 80. La porta `18089` dell'esempio appartiene al nuovo servizio sulla VM **stack**, non a Infisical.
+</details>
 
-### 7.4 Verifica: controlla prima, poi applica
+<details>
+<summary><strong>Dati persistenti, aggiornamento dei file e ripresa</strong></summary>
 
-![Verifica: piano, controllo VM e applicazione](docs/screenshots/v050-dev8/07-verifica.png)
+- **Dati** · Controlla i volumi e le directory dichiarati nel piano. Per la politica `stopped_archive` il backup ferma temporaneamente i container che scrivono quei dati. Verifica che il produttore sia installato e che il nuovo archivio venga pubblicato. Aggiungere una variabile non include automaticamente il database. [Risorse e limiti supportati](docs/SERVICE-RESOURCES.md).
+- **File pubblici** · Per un servizio già installato scegli **Aggiorna file di configurazione**, importa il pacchetto con gli stessi percorsi e permessi, verifica la VM e premi **Aggiorna e verifica**. Compose, variabili private e dati restano invariati.
+- **Interruzione** · Reinserisci gli accessi, ricrea lo stesso piano e verifica la VM. Quando la GUI riconosce l’operazione già avviata, scegli **Riprendi verifiche**.
+- **Limiti** · I segreti possono contenere `$`. La GUI rifiuta apostrofi, caratteri di controllo, valori su più righe e barre inverse finali. Evita di indebolire una credenziale per aggirare il controllo. Per un nuovo dominio configura separatamente NPM, certificati e DNS.
 
-**Richiami:** **1** piano e percorsi · **2** Verifica VM · **3** Aggiungi e verifica.
+</details>
 
-1. Premi **Verifica VM**. Controlla impronta, conflitti di nomi/porte/file e accesso ai segreti. Un secret già presente viene riusato solo se il valore coincide; non viene sovrascritto.
-2. Se il controllo riesce, premi **Aggiungi e verifica** una volta e attendi. La GUI crea i segreti mancanti, aggiunge il servizio, collega l'Agent e verifica il valore generato. Avvia **soltanto il nuovo servizio**.
-3. I valori pubblici vanno in `data/<servizio>/.env`; quelli privati vengono generati in `.secrets/<servizio>.env`. I commenti dei file esistenti restano conservati; il piano esportabile non include i valori.
-4. Nel percorso completo richiede poi sincronizzazione e nuovo backup, rileggendo manifest, commit e allegati cifrati per verificarli. Considera completo il salvataggio solo con il **tag del nuovo backup verificato**.
+### Collaudo locale
 
-Se resta da fare soltanto pubblicazione o backup, nella **stessa sessione** puoi verificare e riprendere lo stesso piano. La ripresa automatica dell'aggiunta dopo la chiusura della GUI non è ancora disponibile. Dopo un errore di avvio conserva lo stato e gli esiti: non rilanciare alla cieca con un altro nome.
+Con **due VM di prova vuote**, compila **Accessi e backup** e scegli **Aggiungi servizio → Destinazione → Collaudo locale → Prepara le VM di collaudo**. Segui l’esempio sopra con l’Infisical di prova.
 
-## 8. Provare l'aggiunta su due VM di laboratorio
+Partono Infisical, Agent e il servizio che aggiungi. GitHub e backup restano esclusi. Puoi lasciare le originali accese senza spostare domini o porte.
 
-![Esito locale: servizio e Agent verificati, pubblicazione e backup esclusi](docs/screenshots/v050-dev8/08-esito-locale.png)
+<details>
+<summary>Vedi l’esito e come passare a una prova completa</summary>
 
-**Richiami:** **1** servizio e Agent verificati · **2** GitHub e backup esclusi.
+![Esito del collaudo locale con GitHub e backup esclusi](docs/screenshots/v050-dev14/08-esito-locale.png)
 
-1. Crea uno snapshot delle due VM Ubuntu pulite. In **Accessi e backup** compila entrambe e carica un backup completo con la relativa chiave age.
-2. In **Aggiungi servizio → Destinazione** scegli **Collaudo locale** e premi **Prepara le VM di collaudo**: il riquadro è indicato nel [richiamo 3 della schermata Destinazione](docs/screenshots/v050-dev8/09-destinazione.png).
-3. Attendi **File e Agent preparati**. Infisical viene avviato sulla propria VM; i file dello stack e l'Agent vengono preparati sull'altra. **L'intero stack applicativo non viene avviato.**
-4. Mantieni il collaudo locale, usa la cartella `/home/test/streams-aio` se l'utente della VM stack è `test`, e segui [Servizio → Segreti → Verifica](#72-servizio-inserisci-compose-e-variabili).
-5. L'esito **Collaudo locale completato** verifica il nuovo servizio e l'Agent. GitHub e backup sono **esclusi**, non superati. Le originali possono restare attive; per questa prova non servono modifiche a DNS o router.
+**Collaudo locale completato** conferma servizio e Agent. GitHub e backup sono esclusi. Per riprendere la preparazione usa lo stesso pulsante e lo stesso backup. Per provare l’intero ripristino, torna agli snapshot puliti delle sole VM di laboratorio o usa altre VM vuote e segui [Crea da zero](#crea-da-zero).
 
-Una preparazione interrotta si riprende dallo stesso pulsante con **lo stesso backup**; la GUI verifica entrambe le VM prima di proseguire. Un contrassegno protetto impedisce di pubblicare dal laboratorio nei repository principali. Per testare **Crea da zero e tutto lo stack**, ripristina gli snapshot puliti e segui la sezione 5: non convertire il laboratorio eliminandone i checkpoint.
+</details>
 
-## 9. Modifiche quotidiane, GitHub e backup
+## Sincronizzazione e backup
 
-| Dato | Dove si modifica |
-| --- | --- |
-| IP interni, subnet Docker, porte, opzioni e URL senza credenziali | Compose e normali `.env`, `.conf`, JSON, YAML o TOML dello stack. |
-| Password, token, chiavi API, chiavi applicative e URL con credenziali | Infisical; l'Agent genera i file privati previsti dai mapping. |
+| Cosa cambia | Dove intervenire | Quando lo ritrovi su GitHub |
+| --- | --- | --- |
+| Compose, porte, IP e configurazioni pubbliche | File locali ammessi sulla VM stack | Al prossimo controllo con modifiche, circa ogni 15 minuti |
+| Segreti o collegamenti dell’Agent | Infisical e template Agent | Nel successivo backup cifrato, di norma dalle 04:30 alle 04:40, ora italiana |
+| Immagini dei container | Aggiornamenti WUD configurati sulla VM, alle 05:00 | Nella successiva sincronizzazione pubblica delle immagini effettive |
 
-I file pubblici restano modificabili sulla VM, con commenti e formattazione. Non modificare a mano un file privato generato dall'Agent: cambia la sorgente Infisical. La classificazione usa percorsi ammessi, template e associazioni esplicite; **non indovina infallibilmente i segreti dai nomi**. Un file escluso dal pubblico non entra automaticamente nel backup cifrato.
+La direzione è **VM → GitHub**. Ogni backup conserva il proprio commit. Modificare un valore può richiedere la ricreazione del container. Non modificare direttamente i file generati dall’Agent. Un file escluso dal repository pubblico richiede comunque una regola di backup per essere recuperabile.
 
-Nel deployment di riferimento: sincronizzazione pubblica **circa ogni 15 minuti**; backup DR **alle 04:30 Europe/Rome**, con ritardo fino a 10 minuti e ultimi cinque punti verificati; WUD **alle 05:00**, con Gluetun escluso. Sono orari dei processi installati sulla VM, non del programma Windows.
+<details>
+<summary><strong>Controlla i timer o anticipa una pubblicazione</strong></summary>
 
-La direzione è **VM → GitHub**. Un commit GitHub non distribuisce automaticamente modifiche ai container. Un cambio di env/secret può richiedere la ricreazione del servizio. Ogni backup è una fotografia: le release precedenti non ricevono i valori nuovi.
+Sulla VM stack controlla l’ultima esecuzione e le successive pianificazioni.
 
 ```bash
-# Prossime esecuzioni e risultato dell'ultimo passaggio, senza stampare segreti.
 systemctl list-timers streams-aio-public-sync.timer streams-aio-dr.timer --no-pager --full
 systemctl show streams-aio-public-sync.service streams-aio-dr.service \
   -p Id -p Result -p ExecMainStatus -p ExecMainExitTimestamp
+```
 
-# Per anticipare: attendi che la prima operazione finisca, poi avvia la seconda.
-sudo systemctl start streams-aio-public-sync.service
+Cerca `Result=success` e `ExecMainStatus=0`. Un servizio terminato può risultare `inactive`. Controlla anche il commit pubblico, l’ultima [verifica di compatibilità](https://github.com/dav1dera/streams-aio-sanitized/actions/workflows/recovery-compatibility.yml) e la [release DR privata](https://github.com/dav1dera/streams-aio-dr/releases). Il controllo GitHub usa i file pubblici e dati simulati.
+
+Per anticipare un backup, verifica prima che la copia locale degli strumenti DR sia allineata al ramo `main` privato. Anche una modifica del README può richiedere un aggiornamento della copia sulla VM. Nella configurazione di riferimento restano gli ultimi cinque punti verificati e anche una copia manuale conta ai fini della rotazione.
+
+```bash
+sudo systemctl start streams-aio-public-sync.service &&
 sudo systemctl start streams-aio-dr.service
 ```
 
-Controlla `Result=success`, `ExecMainStatus=0`, commit pubblico e nuova release completa. Un servizio a esecuzione singola può essere `inactive` dopo il successo; un timer attivo non prova che il backup sia riuscito. Le unità attuali non inviano notifiche automatiche di errore.
+</details>
 
-**Honey:** il worker aggiornato conserva i binding tramite riferimenti pubblici univoci, non tramite il numero della riga. Rimozioni o associazioni ambigue fermano la sincronizzazione con `HONEY_BOUND_LAYOUT_REVIEW_REQUIRED`, per evitare spostamenti di valori privati. Serve il worker aggiornato sulla VM, non soltanto una GUI nuova. [Esempi e contratti del worker](https://github.com/dav1dera/streams-aio-sanitized/blob/main/docs/ESEMPI-PRATICI.md).
+<details>
+<summary><strong>Cosa conservare fuori dal PC e dalle VM</strong></summary>
 
-## 10. Cosa contiene il backup e cosa conservare
+- Custodisci le chiavi age private **PRIMARY** e **RECOVERY** in copie separate e protette. Per decifrare basta una chiave compatibile. Se le perdi entrambe, perdi l’accesso ai backup cifrati.
+- Conserva programma, checksum, guida, accesso a GitHub e metodi di recupero MFA per GitHub, provider DNS e router. Puoi ricreare il token GitHub.
+- Salva gli allegati di una release verificata e il riferimento al commit pubblico. La GUI richiede comunque Internet e GitHub.
 
-Una release completa **schema 2** contiene otto file:
+Il formato completo schema 2 comprende **otto allegati**, oppure **nove** con l’archivio dei servizi.
 
-| File | Contenuto |
+| Dati | Allegati |
 | --- | --- |
-| `aio-state.tar.gz.age` | Snapshot SQLite nativi AIOStreams/AIOMetadata, identità, profili e configurazioni necessari al recupero. |
-| `npm-database.sqlite.age` | Database NPM: utenti, access list e proxy. |
-| `infisical-agent-infisical-agent.tar.gz.age` | Configurazione e credenziali di bootstrap dell'Agent. |
-| `infisical-config.tar.gz.age` | Configurazione privata del server Infisical. |
-| `infisical-postgres.dump.age` | Database Infisical e secret al momento della cattura. |
-| `infisical-postgres-globals.sql.age` | Ruoli PostgreSQL di Infisical. |
-| `manifest.json` | Inventario, checksum e commit associati. |
-| `SHA256SUMS` | Checksum del manifest e degli artifact cifrati. |
+| Profili e configurazioni AIOStreams e AIOMetadata | `aio-state.tar.gz.age` |
+| Proxy, utenti e accessi NPM | `npm-database.sqlite.age` |
+| Agent e server Infisical | `infisical-agent-infisical-agent.tar.gz.age`, `infisical-config.tar.gz.age` |
+| Ruoli, database e segreti Infisical | `infisical-postgres-globals.sql.age`, `infisical-postgres.dump.age` |
+| Inventario e integrità | `manifest.json`, `SHA256SUMS` |
+| Dati aggiuntivi dichiarati, se presenti | `services-state.tar.gz.age` |
 
-Il Compose e le configurazioni pubbliche arrivano dal **commit esatto del manifest**. Le immagini sono confrontate con i riferimenti immutabili del punto selezionato; un aggiornamento del digest non impone le immagini del vecchio collaudo. Restano i requisiti di piattaforma, repository e compatibilità dei dati: **non è una migrazione automatica tra versioni principali PostgreSQL**. Infisical mantiene un proprio profilo compatibile.
+Non servono export JSON AIO per il recupero completo. Cache, indici e dati dichiarati ricostruibili possono ripartire vuoti. Le catture hanno tempi distinti. La GUI non migra automaticamente PostgreSQL tra versioni principali. Per una copia completa delle VM affianca un backup dell’infrastruttura.
 
-Non servono export JSON AIO o payload integrativi nel percorso normale. Non sono salvati tutti i volumi Docker o tutto PostgreSQL applicativo: database/cache dichiarati ricostruibili, fra cui Comet, CometNet, StremThru e Redis, ripartono vuoti. Le catture non costituiscono una transazione unica simultanea. Un backup VM/PBS è una protezione complementare.
+</details>
 
-Conserva fuori dal PC: **chiavi age private PRIMARY e RECOVERY** in copie protette e separate, programma/checksum/sorgenti/guida, gli otto file di un punto verificato con riferimento al commit e gli accessi con recupero MFA a GitHub, DNS, router e provider. Basta una chiave compatibile per decifrare; perderle entrambe rende inutilizzabili le copie cifrate. Un token GitHub può essere ricreato. Non caricare il kit con le chiavi private su GitHub.
+<a id="aggiungere-un-container-sei-passaggi"></a>
 
-La GUI richiede GitHub e Internet: non offre un'importazione interamente offline e il kit non include tutte le immagini Docker o i pacchetti. **Aggiungere un servizio non aggiunge automaticamente il backup del suo database.**
+### Aggiungere un container in sei passaggi
 
-## Aggiungere un container: sei passaggi
+<details>
+<summary><strong>Procedura manuale</strong> · Compose e Agent senza la scheda della GUI</summary>
 
-Questo riferimento **manuale** resta per chi modifica lo stack senza la nuova scheda. Per l'esempio illustrato usa invece la [sezione 7](#7-aggiungere-servizi-a-una-vm-già-attiva). Percorsi e progetto sotto sono quelli del deployment di riferimento.
+Esempio per lo stack originale in `/home/pi/streams-aio` con configurazione Agent YAML. Adatta utente, percorso e ID del progetto. Su una VM recuperata con configurazione JSON usa la GUI per aggiungere il servizio.
 
-1. **Prepara il servizio.** Crea `data/nuovo-servizio/.env` con soli valori pubblici; prepara directory e UID/GID se necessari. Decidi esplicitamente quali dati richiedano backup e ripristino dedicati.
-2. **Crea i secret e il mapping.** In Infisical, progetto `streams-aio`, ambiente `prod`, crea `/nuovo-servizio/API_TOKEN`; autorizza la lettura all'Agent. Aggiungi sotto `templates:` della configurazione Agent esistente la voce seguente, conservando quelle precedenti.
+**1 · Prepara i file.** Crea `data/nuovo-servizio/.env` con le impostazioni pubbliche. Verifica nome, porte, directory, permessi ed eventuali dati da archiviare.
+
+**2 · Collega Infisical.** In `prod` crea il segreto `API_TOKEN` nella cartella `/nuovo-servizio`. Autorizza la lettura all’Agent. Nel suo file `/etc/infisical/agent-config.yaml`, aggiungi questo elemento sotto `templates:`, conservando gli altri e sostituendo `ID_PROGETTO`.
 
 ```yaml
-  - template-content: |
-      API_TOKEN={{ with getSecretByName "f80601b1-73fb-49bd-9373-f3687cd5c8eb" "prod" "/nuovo-servizio" "API_TOKEN" }}{{ .Value | replace "$" "$$" | printf "%q" }}{{ end }}
+  - template-content: |-
+      {{ range listSecrets "ID_PROGETTO" "prod" "/nuovo-servizio" "{\"expandSecretReferences\":false}" }}{{ if eq .Key "API_TOKEN" }}API_TOKEN='{{ .Value }}'
+      {{ end }}{{ end }}
     destination-path: /home/pi/streams-aio/.secrets/nuovo-servizio.env
     config:
       polling-interval: 60s
 ```
 
-3. **Verifica l'Agent.** Riavvia `infisical-agent.service`, attendi il file privato e verifica proprietario e permessi senza stamparne il contenuto: tipicamente `640 root:pi` sull'originale o `600` dell'utente di deployment dopo il recupero. Non usare `644`. Con caratteri particolari verifica l'equivalenza Infisical → Agent → Compose → renderer DR usando valori fittizi. Non aggiungere `format: raw` senza collaudare il DR.
-4. **Collega Compose.** Nel nuovo servizio aggiungi `env_file: [./data/nuovo-servizio/.env, ./.secrets/nuovo-servizio.env]`, immagine, reti, porte, restart e healthcheck appropriati. I file del servizio non alimentano l'interpolazione `${VAR}` del Compose. Per WUD, quando adatto, usa `wud.tag.include: '^$${raw}$$'` e `wud.watch.digest: 'true'`; per escludere usa `wud.watch: 'false'`. Le label valgono dopo aver ricreato il container.
-5. **Valida e avvia solo il servizio.** Esegui i controlli seguenti, interrompendoti se un passaggio fallisce. Dipendenze e database devono già essere disponibili.
+**3 · Verifica l’Agent.** Esegui `sudo systemctl restart infisical-agent.service`, controlla con `systemctl is-active infisical-agent.service` e attendi il file. Verifica i permessi senza stampare il valore. Lo stack originale usa tipicamente `640 root:pi`, quello recuperato può usare `600` dell’utente.
 
 ```bash
 cd /home/pi/streams-aio
-test -s .secrets/nuovo-servizio.env
-docker compose --profile all config --quiet
-docker compose --profile all pull nuovo-servizio
-docker compose --profile all up -d --no-deps nuovo-servizio
+test -s .secrets/nuovo-servizio.env && stat -c '%a %U:%G' .secrets/nuovo-servizio.env
+```
+
+**4 · Completa Compose.** Configura immagine, profilo, rete, porta, riavvio e controllo di salute. Nel servizio usa i file in quest’ordine.
+
+```yaml
+env_file:
+  - ./data/nuovo-servizio/.env
+  - ./.secrets/nuovo-servizio.env
+```
+
+Evita chiavi duplicate in `environment`. Questi file non alimentano l’interpolazione `${VAR}` di Compose. Per seguire il digest dello stesso tag con WUD usa le label `wud.tag.include: '^$${raw}$$'` e `wud.watch.digest: 'true'`, oppure `wud.watch: 'false'` per escludere il container.
+
+**5 · Avvia il nuovo servizio** con le dipendenze già attive.
+
+```bash
+docker compose --profile all config --quiet &&
+docker compose --profile all pull nuovo-servizio &&
+docker compose --profile all up -d --no-deps nuovo-servizio &&
 docker compose --profile all ps nuovo-servizio
 ```
 
-6. **Prova e salva.** Verifica la funzione reale, sincronizza la parte pubblica e crea un nuovo backup come nella sezione 9. Controlla commit, sei `.age`, manifest/checksum e associazione corretta. Il template Agent è la sorgente privata: il worker lo conserva nel backup e la GUI 0.4.19 può generare i nuovi `.secrets/*.env` prima di validare Compose, senza aggiungere a mano `env_files` o `required_values` su GitHub. Le directory dati nuove non vengono salvate automaticamente.
+**6 · Prova e salva.** Verifica la funzione reale. Esegui [sincronizzazione e backup](#sincronizzazione-e-backup), poi conferma il commit e la nuova release completa. Per i file privati standard la GUI rilegge il template Agent dal backup.
 
-## Verifiche, limiti e altre guide
+</details>
 
-| Percorso | Evidenza disponibile |
-| --- | --- |
-| **Anteprima 0.5.0-dev.8: laboratorio** | Preparazione e aggiunta reale di `prova-agent` riuscite su `.30`/`test` e `.33`/`test2`: Infisical, mapping Agent e salute HTTP verificati. GitHub e backup esclusi dalla prova. |
-| **Anteprima 0.5.0-dev.8: recupero completo** | Ancora da collaudare da VM pulite e dopo riavvio, insieme alla pubblicazione e al nuovo backup nel percorso completo di aggiunta. |
-| **Stabile 0.4.19** | Generazione iniziale dei nuovi env privati dai template Agent; 790 test raccolti, 741 riusciti e 49 saltati su Windows. Nessun nuovo recupero completo attestato da questa sola suite. |
-| **Recupero 0.4.17 del 14 ottobre 2026** | Completato con `dr-20261013T023710Z` su VM pulite dei dati precedenti, con Docker/cache già presenti. Addon AIO confermati da telefono; riavvio e tutte le integrazioni esterne non completati in quella prova. |
+## Stato delle verifiche
 
-L'anteprima rifiuta valori privati con apostrofo, righe multiple, caratteri di controllo o backslash finale; `$` è supportato. Non alterare una credenziale valida per aggirare un limite: occorre estendere e collaudare insieme Agent e ripristino. Le identità, le immagini, i permessi e il punto di recupero restano verificati; non sono garantiti cambi arbitrari di versione o struttura dei database.
+Le immagini mostrano la GUI con dati dimostrativi. [I test automatici](https://github.com/dav1dera/streams-aio-recovery-gui/actions/workflows/verify-build.yml) coprono anche l’avvio su Windows e prove isolate con Docker, Infisical e Agent. **Per la dev.14 resta da collaudare un recupero completo su due VM pulite**, compresi riavvio, addon e nuovo backup sul sistema di destinazione.
 
-**Guide:** [Prima di iniziare](docs/PRIMA-DI-INIZIARE.md) · [Setup da zero](docs/SETUP-DA-ZERO.md) · [Uso dettagliato](docs/USAGE.md) · [Aggiungi servizio](docs/AGGIUNGI-SERVIZIO.md) · [Proxmox](docs/PROXMOX.md) · [Note 0.5.0-dev.8](docs/RELEASE-NOTES-v0.5.0-dev.8.md) · [Note 0.4.19](docs/RELEASE-NOTES-v0.4.19.md).
-
-**Sviluppo:** backend Python e SSH, interfaccia WebView2 nell'anteprima e Tk nella versione classica. `build.ps1` crea l'eseguibile; `tests/` e GitHub Actions controllano codice, compatibilità Ubuntu e build Windows. Le immagini documentali usano dati dimostrativi, senza credenziali. I test automatici non sostituiscono il collaudo del proprio ambiente.
+[Guida iniziale](docs/PRIMA-DI-INIZIARE.md) · [Proxmox](docs/PROXMOX.md) · [Risorse dei servizi](docs/SERVICE-RESOURCES.md) · [Diagnostica](docs/USAGE.md) · [Versioni e prove precedenti](https://github.com/dav1dera/streams-aio-recovery-gui/releases)

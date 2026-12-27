@@ -210,7 +210,7 @@ def run(*, self_test=False):
         bridge = WebBridge()
     api = DesktopAPI(bridge)
     window = webview.create_window('Streams AIO Recovery · ' + __version__, html=document(), js_api=api,
-        width=1320, height=900, min_size=(960, 700), background_color='#070707',
+        width=1320, height=900, min_size=(960, 700), background_color='#0a0f16',
         text_select=True, hidden=self_test, focus=not self_test, confirm_close=False)
     api._bind(window)
     webview.settings['ALLOW_DOWNLOADS'] = False

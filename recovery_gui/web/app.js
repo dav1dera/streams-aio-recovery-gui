@@ -121,7 +121,7 @@
       }
     }
     if (state.operation === 'service') state.service.inspected = false;
-    addActivity(title, description + ' · ' + code, 'failed');
+    addActivity(title, title === code ? description : description + ' · ' + code, 'failed');
     renderServiceActions();
   }
   async function call(method, args = [], silent = false) {
@@ -200,6 +200,12 @@
   function refreshSummaries() {
     const settings = collectSettings();
     const host = text(settings.host).trim(), infisicalHost = text(settings.infisical_host).trim(), user = text(settings.user).trim();
+    const production = settings.routing_mode === 'production_recovery';
+    $('#route-summary').classList.toggle('production', production);
+    $('#route-mode').textContent = production ? 'Recupero della produzione' : 'Prova affiancata';
+    const target = text(settings.domain_target_address).trim();
+    $('#route-address').hidden = !target;
+    $('#route-address').textContent = target;
     $('#stack-address').textContent = host || 'Nessuna destinazione';
     $('#infisical-address').textContent = infisicalHost || 'Nessuna destinazione';
     $('#stack-status').textContent = text(state.machines.stack && state.machines.stack.title, host && user ? 'Accessi inseriti' : 'Da configurare');
@@ -208,6 +214,8 @@
       const info = state.machines[role];
       if (info && typeof info.detail === 'string') $(selector).closest('.environment-card').querySelector('p').textContent = info.detail;
     });
+    $('#stack-status').classList.toggle('entered', !!(host && user));
+    $('#infisical-status').classList.toggle('entered', !!(infisicalHost && settings.infisical_user));
     $('#service-destination-context').textContent = host ? (user ? user + '@' : '') + host : 'VM stack da configurare';
     $('#service-vm-summary').textContent = host || 'Nessuna VM configurata';
     $('#service-user-summary').textContent = host && user ? 'Utente SSH: ' + user + ' · accessi condivisi con il recupero' : 'Completa gli accessi SSH della VM stack.';
@@ -269,11 +277,14 @@
     $('#operation-stages').replaceChildren(...operationRows);
     renderPhases();
   }
+  const PHASE_ICONS = { INFISICAL: 'lock', FILES: 'box', AIO: 'grid', AGENT: 'chip', DOMAINS: 'globe', SERVICE: 'activity' };
   function renderPhases() {
     $('#recovery-phases').replaceChildren(...PHASES.map(([label, key]) => {
       const tone = state.phases[key] || 'pending';
       const tile = element('div', 'phase-tile ' + tone);
-      tile.append(element('span', 'phase-dot'), element('strong', '', label), element('small', '', state.phaseLabels[key] || STATUS_LABELS[tone]));
+      const marker = element('span', 'phase-dot');
+      marker.append(icon(tone === 'pass' ? 'check' : tone === 'failed' ? 'alert' : PHASE_ICONS[key], false));
+      tile.append(marker, element('strong', '', label), element('small', '', state.phaseLabels[key] || STATUS_LABELS[tone]));
       return tile;
     }));
     const completed = PHASES.filter(([, key]) => state.phases[key] === 'pass').length;
@@ -467,8 +478,8 @@
   function mountConfigurationMode() {
     const label = element('label', 'review-checkbox'), toggle = element('input'), copy = element('span');
     toggle.id = 'service-configuration-update'; toggle.type = 'checkbox';
-    copy.append(element('strong', '', 'Aggiorna file di configurazione'), document.createElement('br'), element('small', 'muted-text', 'Per un servizio già presente. Compose, variabili, dati e Agent restano invariati.'));
-    label.append(toggle, copy); $('.service-context').after(label);
+    copy.append(element('strong', '', 'Aggiorna file di configurazione'), document.createElement('br'), element('small', 'muted-text', 'Solo file pubblici di un servizio esistente.'));
+    label.append(toggle, copy); $('.service-page .page-heading').append(label);
     toggle.addEventListener('change', () => {
       state.service.mode = toggle.checked ? 'configuration' : 'add';
       state.service.inspected = false; state.service.completed = false;
@@ -617,7 +628,7 @@
     $('#plan-image').textContent = plan ? (names.length > 1 ? names.length + ' servizi collegati nello stesso stack' : text(plan.image, plan.images && text(plan.images[names[0]]))) : 'Completa i passaggi precedenti.';
     $('#plan-scope-badge').textContent = state.service.completed ? 'Verificato' : state.service.inspected ? (state.service.resume ? 'Operazione riprendibile' : 'VM verificata') : plan ? (state.service.scope === 'local_lab' ? 'Collaudo locale' : 'Piano pronto') : 'Da verificare';
     $('#plan-scope-badge').className = 'badge ' + (state.service.completed ? 'ready' : plan ? 'brand' : 'neutral');
-    $('#service-step-3 .panel-heading h2').textContent = state.service.mode === 'configuration' ? 'Controlla i file. Poi aggiorna.' : 'Controlla il piano. Poi aggiungi.';
+    $('#service-step-3 .panel-heading h2').textContent = state.service.mode === 'configuration' ? 'Verifica dei file pubblici' : 'Riepilogo e verifica';
     const files = [], components = [];
     if (plan) {
       const rows = [];

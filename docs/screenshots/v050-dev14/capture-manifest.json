@@ -1,0 +1,44 @@
+{
+  "uiVersion": "0.5.0-dev.14",
+  "synthetic": true,
+  "network": "Local assets only. Bridge simulated.",
+  "screenshots": [
+    {
+      "file": "01-accessi.png",
+      "highlight": "#load-backups"
+    },
+    {
+      "file": "02-domini.png",
+      "highlight": null,
+      "clip": "#page-connections article:has([data-setting=\"routing_mode\"])"
+    },
+    {
+      "file": "03-crea-da-zero.png",
+      "highlight": "#recover-fresh"
+    },
+    {
+      "file": "04-riprendi.png",
+      "highlight": "#recover-resume"
+    },
+    {
+      "file": "09-destinazione.png",
+      "highlight": "#service-next"
+    },
+    {
+      "file": "05-servizio.png",
+      "highlight": "#service-next"
+    },
+    {
+      "file": "06-segreti.png",
+      "highlight": "#service-next"
+    },
+    {
+      "file": "07-verifica.png",
+      "highlight": "#apply-service"
+    },
+    {
+      "file": "08-esito-locale.png",
+      "highlight": "#service-feedback"
+    }
+  ]
+}
